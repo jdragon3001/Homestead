@@ -42,3 +42,20 @@ with screenshots + zero uncaught errors + FPS check.
   normalized via runtime filter.
 - Note: Serena MCP has no TS language server in this env; using built-in Read/Edit for
   code (documented fallback).
+
+### 2026-07-04 17:10 — P2 complete
+- World: Greenreach blockout (4 farm compounds, depot pad+water tower, roads, ridge, 6 WP
+  crystal clusters w/ night glow anchors), dome hemisphere hex-shimmer shader.
+- Workhorse: procedural welded-plate model w/ named parts (cab/arms/legs) for P3 damage viz;
+  walk-cycle anim; OTS camera (shoulder-side pivot, aim tighten, collision shorten, trauma
+  shake budget); on-foot pilot + mount/dismount; toon ramp + fullscreen depth-edge outlines.
+- GATE EVIDENCE (Chrome, real browser): evidence/p2-day.png, p2-dusk.png, p2-night1.png.
+  Movement verified numerically in live page: walk 12.0 m in 2 s (=6 m/s data), overdrive
+  45.0 m in 5 s (=9 m/s), heat 60 after 5 s OD (=12/s), forced-vent fires at 100 (Vitest).
+  Road +15% + dome clamp covered by tests (19/19 green). 61–94 FPS. Zero console errors.
+- Problems+fixes: (1) heat cooled every tick incl. during overdrive → never built; cool now
+  only when not overdriving. (2) OTS framing: shoulder offset applied to camera but not look
+  target → mech blocked screen; pivot moved beside shoulder + boom 6→13 m (FOV 55 vertical
+  makes 6 m unusable on a 6.7 m mech; PRD numbers are tuning targets, logged). (3) MCP tab
+  is document.hidden → rAF suspended; added window.__homestead.step() synchronous driver for
+  automated playtests + scripts/shotserver.mjs to write canvas captures into /evidence/.

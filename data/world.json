@@ -45,9 +45,9 @@
     "peopleThreatRangeM": 30
   },
   "camera": {
-    "boomMechM": 6,
-    "boomFootM": 2.2,
-    "boomAimM": 4,
+    "boomMechM": 13,
+    "boomFootM": 3.4,
+    "boomAimM": 8,
     "fovDeg": 55,
     "fovSprintBonusDeg": 8
   },

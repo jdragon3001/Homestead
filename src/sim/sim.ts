@@ -8,6 +8,7 @@ import { createRun } from './state';
 import type { TickInput } from './input';
 import type { SimEvent } from './events';
 import { timeSystem } from './time';
+import { mechSystem } from './mech';
 
 export const TICK_DT = 1 / DATA.time.tickHz;
 
@@ -26,6 +27,7 @@ export function simulate(state: GameState, input: TickInput): SimEvent[] {
 
   applyCommands(state, input, events);
   timeSystem(state, TICK_DT, events);
+  mechSystem(state, input, TICK_DT, events);
 
   state.tick += 1;
   return events;
