@@ -1,0 +1,27 @@
+{
+  "budget": { "base": 40, "linear": 22, "quad": 0.9 },
+  "concurrentCap": 300,
+  "surges": [
+    { "atFrac": 0.0, "rateMult": 0.7 },
+    { "atFrac": 0.125, "rateMult": 1.2 },
+    { "atFrac": 0.45, "rateMult": 1.4 },
+    { "atFrac": 0.75, "rateMult": 1.0 },
+    { "atFrac": 0.85, "rateMult": 1.8 }
+  ],
+  "breachBands": [
+    { "fromNight": 1, "min": 1, "max": 1 },
+    { "fromNight": 5, "min": 1, "max": 2 },
+    { "fromNight": 10, "min": 2, "max": 2 },
+    { "fromNight": 16, "min": 2, "max": 3 },
+    { "fromNight": 25, "min": 3, "max": 4 },
+    { "fromNight": 35, "min": 3, "max": 5 }
+  ],
+  "composition": [
+    { "fromNight": 1, "weights": { "skitter": 1.0 } },
+    { "fromNight": 4, "weights": { "skitter": 0.85, "spitter": 0.15 } },
+    { "fromNight": 8, "weights": { "skitter": 0.75, "spitter": 0.25 } },
+    { "fromNight": 14, "weights": { "skitter": 0.7, "spitter": 0.3 } }
+  ],
+  "statScaleAfterNight": 40,
+  "statScalePerNight": 0.02
+}

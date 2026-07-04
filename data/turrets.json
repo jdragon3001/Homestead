@@ -1,0 +1,12 @@
+{
+  "haybale_nest": {
+    "name": "Hay-bale Gun Nest",
+    "price": 200,
+    "hp": 400,
+    "damage": 30,
+    "fireRate": 4,
+    "rangeM": 40,
+    "disguisedUntilFiring": true,
+    "gridSnapM": 2
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "dayLengthS": 600,
+  "duskLengthS": 90,
+  "nightBaseS": 480,
+  "nightPerNightS": 6,
+  "nightCapS": 720,
+  "breachOpenJitterS": 20,
+  "daysPerWeek": 7,
+  "harvestDay": 6,
+  "freighterDay": 7,
+  "tickHz": 60
+}

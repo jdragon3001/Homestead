@@ -1,0 +1,55 @@
+{
+  "sizeM": 1200,
+  "domeRadiusM": 590,
+  "roadSpeedMult": 1.15,
+  "roadHalfWidthM": 5,
+  "depot": { "x": 0, "z": 0 },
+  "farms": {
+    "player": { "x": 0, "z": 330 },
+    "north": { "x": 0, "z": -340 },
+    "east": { "x": 345, "z": 20 },
+    "west": { "x": -335, "z": -10 }
+  },
+  "playerFarm": {
+    "barn": { "x": -40, "z": 330 },
+    "farmhouse": { "x": 10, "z": 355 },
+    "bunkerHatch": { "x": 25, "z": 340 },
+    "silo": { "x": -15, "z": 310 },
+    "paddock": { "x": 55, "z": 305, "w": 40, "h": 30 },
+    "fieldOrigins": [
+      { "x": -70, "z": 260 },
+      { "x": -30, "z": 260 },
+      { "x": 10, "z": 260 },
+      { "x": 50, "z": 260 }
+    ]
+  },
+  "breachNodes": [
+    { "id": "WP1", "x": 0, "z": -560, "landmark": "north ridge gap" },
+    { "id": "WP2", "x": 480, "z": -290, "landmark": "creek bed" },
+    { "id": "WP3", "x": 490, "z": 280, "landmark": "east tree line" },
+    { "id": "WP4", "x": 60, "z": 555, "landmark": "south fence stiles" },
+    { "id": "WP5", "x": -450, "z": 330, "landmark": "old quarry" },
+    { "id": "WP6", "x": -500, "z": -250, "landmark": "west windbreak" }
+  ],
+  "enemyAiFullRangeM": 80,
+  "goalWeights": {
+    "cattle": 10,
+    "peopleOutside": 9,
+    "cropsSpitter": 8,
+    "defenses": 6,
+    "bunkerDoor": 5,
+    "bunkerDoorNoTargetsMult": 3,
+    "attackMech": 4,
+    "aggroBoost": 12,
+    "aggroS": 8,
+    "peopleThreatRangeM": 30
+  },
+  "camera": {
+    "boomMechM": 6,
+    "boomFootM": 2.2,
+    "boomAimM": 4,
+    "fovDeg": 55,
+    "fovSprintBonusDeg": 8
+  },
+  "npcSpeeds": { "kid": 4, "adult": 5 }
+}

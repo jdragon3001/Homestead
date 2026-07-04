@@ -1,0 +1,39 @@
+// Serializable per-tick input commands (PRD §1.4). Never mutate state from UI directly.
+export interface TickInput {
+  moveX: number; // -1..1
+  moveZ: number; // -1..1
+  yaw: number;   // aim yaw radians
+  pitch: number; // aim pitch radians
+  fireL: boolean;
+  fireR: boolean;
+  fireS: boolean;
+  aim: boolean;
+  sprint: boolean;
+  reload: boolean;
+  reloadAll: boolean;
+  interact: boolean;
+  dismount: boolean;
+  alarm: boolean;
+  callDrone: boolean;
+  overloadHeld: boolean;
+  vent: boolean;
+  commands: SimCommand[]; // discrete UI/debug commands, applied this tick
+}
+
+export type SimCommand =
+  | { c: 'debugSpawn'; enemy: string; count: number; x: number; z: number }
+  | { c: 'debugCredits'; amount: number }
+  | { c: 'debugTimeSkip'; seconds: number }
+  | { c: 'setKnobs'; startingCredits?: number }
+  // Later phases extend this union (buy/sell/plant/place — all serializable).
+  | { c: string; [k: string]: unknown };
+
+export function emptyInput(): TickInput {
+  return {
+    moveX: 0, moveZ: 0, yaw: 0, pitch: 0,
+    fireL: false, fireR: false, fireS: false,
+    aim: false, sprint: false, reload: false, reloadAll: false,
+    interact: false, dismount: false, alarm: false, callDrone: false,
+    overloadHeld: false, vent: false, commands: [],
+  };
+}

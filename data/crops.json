@@ -1,0 +1,23 @@
+{
+  "quickroot": {
+    "name": "Quickroot",
+    "growNights": 2,
+    "saleValuePerPlot": 180,
+    "aggroWeightMult": 1.0,
+    "foodValueMult": 1.0
+  },
+  "dome_wheat": {
+    "name": "Dome Wheat",
+    "growNights": 4,
+    "saleValuePerPlot": 420,
+    "aggroWeightMult": 1.0,
+    "foodValueMult": 1.5
+  },
+  "sugarleaf": {
+    "name": "Sugarleaf",
+    "growNights": 6,
+    "saleValuePerPlot": 800,
+    "aggroWeightMult": 2.0,
+    "foodValueMult": 1.0
+  }
+}
