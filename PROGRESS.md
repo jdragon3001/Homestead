@@ -28,3 +28,17 @@ with screenshots + zero uncaught errors + FPS check.
 - git init (main), npm scaffold: vite 8, ts 6 strict, three 0.185, rapier3d-compat 0.19,
   vitest 4, fake-indexeddb (tests). Scripts: dev/build/test/typecheck.
 - Key architecture decision D-001: sim = pure deterministic TS, Rapier cosmetic-only.
+
+### 2026-07-04 16:47 — P1 complete (commit eaad5fb)
+- Sim core: `simulate(state, input)` fixed 60Hz, sfc32 RNG in state, calendar w/ dusk plan
+  roll persisted into state (criterion-6 groundwork), IndexedDB SaveManager (dawn-a/b
+  rotation + dusk + resume rule), FNV-1a state hash.
+- GATE EVIDENCE: `npm test` → 14/14 pass. Determinism: identical hash after 10k ticks w/
+  scripted inputs; divergent seeds diverge. Save: roundtrip hash-equal + restored run
+  continues tick-identical for 3k more ticks; mid-night quit resumes dusk snapshot w/
+  identical NightPlan. Calendar: dusk→nightStart→dawn ordering, night length 480/486/720
+  cap, week rollover, B(N) formula spot-checks (N1, N10, ×1.25 knob).
+- Fix during gate: TS strict caught composition weights union type (spitter optional) —
+  normalized via runtime filter.
+- Note: Serena MCP has no TS language server in this env; using built-in Read/Edit for
+  code (documented fallback).
