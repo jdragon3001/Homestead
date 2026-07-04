@@ -23,7 +23,7 @@ const scenarios: Record<string, Scenario> = {
       simulate(b, emptyInput());
     }
     if (hashState(a) !== hashState(b)) fails.push('determinism: hashes diverged at 10k ticks');
-    const c = newRun('autotest-smoke-2');
+    const c = newRun('autotest-smoke-2', { breachBudgetMult: 0 }); // time-only check, no spawns
     runTicks(c, DATA.time.dayLengthS + 481);
     if (c.time.phase !== 'day' || c.time.nightsSurvived !== 1) fails.push(`calendar: expected day after N1, got ${c.time.phase} nights=${c.time.nightsSurvived}`);
     return fails;
@@ -93,46 +93,14 @@ const scenarios: Record<string, Scenario> = {
     return fails;
   },
   night10combat() {
+    // practiced-bot fights N1→N10 for real; director spend + dual breach verified on N10
     const fails: string[] = [];
-    const s = newRun('autotest-n10');
-    // fabricate night 10 dusk honestly: advance calendar 9 nights quickly
-    for (let d = 1; d <= 9; d++) {
-      const i = emptyInput();
-      i.commands.push({ c: 'debugTimeSkip', seconds: DATA.time.dayLengthS - s.time.tInPhaseS + nightLengthS(s.time.nightIndex + 1) + 1 });
-      simulate(s, i);
-      s.enemies = [];
-    }
-    {
-      const i = emptyInput();
-      i.commands.push({ c: 'debugLoadout' });
-      i.commands.push({ c: 'debugTimeSkip', seconds: DATA.time.dayLengthS - s.time.tInPhaseS + 1 });
-      simulate(s, i);
-    }
-    if (s.time.nightIndex !== 10) fails.push(`expected N10, got N${s.time.nightIndex}`);
-    if ((s.nightPlan?.breaches.length ?? 0) !== 2) fails.push(`N10 must have 2 breaches, got ${s.nightPlan?.breaches.length}`);
-    // survive the night stationary near the barn, autocannon tracking fire
-    const ticks = Math.round(nightLengthS(10) / TICK_DT) + 120;
-    let shots = 0;
-    for (let t = 0; t < ticks; t++) {
-      const i = emptyInput();
-      let best = null;
-      let bd = 60;
-      for (const e of s.enemies) {
-        if (e.dead || e.fleeing) continue;
-        const d = Math.hypot(e.pos.x - s.mech.pos.x, e.pos.z - s.mech.pos.z);
-        if (d < bd) { bd = d; best = e; }
-      }
-      if (best && !s.mech.destroyed) {
-        i.yaw = Math.atan2(best.pos.x - s.mech.pos.x, best.pos.z - s.mech.pos.z);
-        i.fireL = true;
-        shots++;
-      }
-      simulate(s, i);
-    }
-    if (s.director.spent < (s.nightPlan?.budget ?? 350) * 0.85) fails.push(`director spent ${s.director.spent} < 85% of budget`);
-    if (shots === 0) fails.push('never engaged');
-    if (s.time.phase !== 'day') fails.push('night never ended');
-    console.log(`[autotest] night10: spent=${s.director.spent} kills=${JSON.stringify(s.stats.kills)} mech cab=${s.mech.parts.cab.hp} gameOver=${s.gameOver}`);
+    const s = runBotState('autotest-n10', true, 10);
+    if (s.time.nightsSurvived < 10) fails.push(`bot died N${s.time.nightsSurvived} before reaching N10`);
+    if (s.director.opened.length !== 2) fails.push(`N10 opened ${s.director.opened.length} breaches, expected 2`);
+    const budget = Math.round(40 + 22 * 10 + 0.9 * 100);
+    if (s.director.spent < budget * 0.85) fails.push(`N10 director spent ${s.director.spent} < 85% of ${budget}`);
+    console.log(`[autotest] night10: spent=${s.director.spent}/${budget} opened=${s.director.opened.join('+')} kills=${JSON.stringify(s.stats.kills)} cab=${Math.round(s.mech.parts.cab.hp)}`);
     return fails;
   },
   fullrun() {
@@ -160,6 +128,10 @@ const scenarios: Record<string, Scenario> = {
 
 /** Scripted full-run bot. practiced=true: perfect aim, turret ring, scatter order, drone use. */
 function runBot(seed: string, practiced: boolean, maxNights: number): number {
+  return runBotState(seed, practiced, maxNights).time.nightsSurvived;
+}
+
+function runBotState(seed: string, practiced: boolean, maxNights: number): ReturnType<typeof newRun> {
   const s = newRun(seed);
   const W = DATA.world;
   const barn = W.playerFarm.barn;
@@ -288,7 +260,7 @@ function runBot(seed: string, practiced: boolean, maxNights: number): number {
     }
     simulate(s, i);
   }
-  return s.time.nightsSurvived;
+  return s;
 }
 
 export function registerScenario(name: string, fn: Scenario): void {
