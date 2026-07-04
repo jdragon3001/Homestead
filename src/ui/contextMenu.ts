@@ -1,0 +1,150 @@
+// Context action panel (B key): barn / freighter / field / paddock actions by proximity.
+// Buttons queue serializable SimCommands — the UI never mutates state (§1.4).
+import { DATA } from '../core/data';
+import type { GameState } from '../sim/state';
+import type { InputManager } from './input';
+import { catalog } from '../sim/economy';
+
+const eco = DATA.economy;
+const W = DATA.world;
+
+export class ContextMenu {
+  private panel: HTMLDivElement;
+  visible = false;
+
+  constructor(parent: HTMLElement, private input: InputManager, private getState: () => GameState) {
+    this.panel = document.createElement('div');
+    this.panel.style.cssText = 'position:absolute;right:18px;top:50%;transform:translateY(-50%);width:280px;max-height:70vh;overflow:auto;background:rgba(12,16,12,.92);color:#d8e2c8;font:12px ui-monospace,monospace;padding:12px;border:1px solid #4a5a3a;border-radius:6px;display:none;pointer-events:auto;z-index:40;';
+    parent.appendChild(this.panel);
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'KeyB' && !e.repeat) this.toggle();
+      if (e.code === 'Escape') this.hide();
+    });
+  }
+
+  toggle(): void {
+    this.visible = !this.visible;
+    this.panel.style.display = this.visible ? 'block' : 'none';
+    if (this.visible) this.rebuild();
+  }
+
+  hide(): void {
+    this.visible = false;
+    this.panel.style.display = 'none';
+  }
+
+  refresh(): void {
+    if (this.visible) this.rebuild();
+  }
+
+  private btn(label: string, fn: (() => void) | null): void {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.disabled = fn === null;
+    b.style.cssText = `display:block;width:100%;text-align:left;margin:3px 0;background:${fn ? '#1c2a1c' : '#181818'};color:${fn ? '#c8e2a8' : '#666'};border:1px solid #3a4a2a;border-radius:3px;cursor:${fn ? 'pointer' : 'default'};font:12px ui-monospace,monospace;padding:5px 8px;`;
+    if (fn) b.onclick = () => { fn(); setTimeout(() => this.rebuild(), 50); };
+    this.panel.appendChild(b);
+  }
+
+  private head(text: string): void {
+    const d = document.createElement('div');
+    d.textContent = text;
+    d.style.cssText = 'margin:8px 0 4px;color:#e8d8a0;border-bottom:1px solid #3a4a2a;padding-bottom:2px;';
+    this.panel.appendChild(d);
+  }
+
+  private note(text: string): void {
+    const d = document.createElement('div');
+    d.textContent = text;
+    d.style.cssText = 'margin:2px 0;color:#98a888;font-size:11px;';
+    this.panel.appendChild(d);
+  }
+
+  private rebuild(): void {
+    const s = this.getState();
+    const q = (c: Record<string, unknown> & { c: string }) => this.input.queueCommand(c as never);
+    this.panel.innerHTML = '';
+    const pos = s.player.mode === 'mech' ? s.mech.pos : s.pilot.pos;
+    const near = (x: number, z: number, r: number) => Math.hypot(pos.x - x, pos.z - z) < r;
+
+    this.head(`${s.credits} cr · food ${s.meatFood} meat${s.weakenedStacks > 0 ? ` · WEAKENED ×${s.weakenedStacks}` : ''}`);
+
+    // --- barn
+    if (near(W.playerFarm.barn.x, W.playerFarm.barn.z, 22)) {
+      this.head('BARN');
+      let missing = 0;
+      for (const p of Object.values(s.mech.parts)) missing += p.max - p.hp;
+      const cost = Math.ceil(missing * eco.mechRepairCrPerHp);
+      this.btn(`Repair mech (${cost} cr)`, missing > 0 && s.credits >= cost && !s.mech.destroyed ? () => q({ c: 'barnRepair' }) : null);
+      this.btn(s.time.phase === 'day' ? 'Reload all (free)' : `Reload all (${eco.barnMidnightReloadChannelS}s channel)`, () => q({ c: 'barnReload' }));
+      const other = s.mech.loadout === 'combat' ? 'work' : 'combat';
+      this.btn(`Swap to ${other.toUpperCase()} loadout (${eco.loadoutSwapS}s)`, s.mech.loadoutSwapT <= 0 ? () => q({ c: 'swapLoadout', mode: other }) : null);
+      if (s.mech.loadoutSwapT > 0) this.note(`swapping… ${s.mech.loadoutSwapT.toFixed(0)}s`);
+      this.head('equip (owned)');
+      for (const wid of s.ownedWeapons) {
+        const def = DATA.weapons[wid as keyof typeof DATA.weapons];
+        const slot = def.slot === 'shoulder' ? 'S' : undefined;
+        if (slot === 'S') this.btn(`S ← ${def.name}`, () => q({ c: 'equip', slot: 'S', weapon: wid }));
+        else {
+          this.btn(`L ← ${def.name}`, () => q({ c: 'equip', slot: 'L', weapon: wid }));
+          this.btn(`R ← ${def.name}`, () => q({ c: 'equip', slot: 'R', weapon: wid }));
+        }
+      }
+    }
+
+    // --- freighter
+    if (s.freighterPresent && near(W.depot.x, W.depot.z, 30)) {
+      this.head('FREIGHTER (leaves at dusk)');
+      const manifest = Object.entries(s.granary).filter(([k, v]) => !k.startsWith('__') && v > 0);
+      const total = manifest.reduce((a, [, v]) => a + v, 0);
+      this.btn(`SELL manifest (+${total} cr)`, total > 0 ? () => q({ c: 'sellAll' }) : null);
+      for (const cow of s.cattle) {
+        if (!cow.dead && cow.ageWeeks >= eco.cattleMatureWeeks) {
+          this.btn(`Sell mature head #${cow.id} (+${eco.cattleSellPrice} cr)`, () => q({ c: 'sellCattle', id: cow.id }));
+        }
+      }
+      this.head('ORDER — arrives next freighter');
+      for (const item of catalog()) {
+        const owned = s.ownedWeapons.includes(item.id) || (item.id === 'sensor_t2' && s.sensorTier >= 2);
+        const pending = s.pendingOrders.includes(item.id);
+        const label = `${item.label} — ${item.price} cr${owned ? ' (owned)' : pending ? ' (ordered)' : ''}`;
+        this.btn(label, !owned && !pending && s.credits >= item.price ? () => q({ c: 'order', item: item.id }) : null);
+      }
+      if (s.pendingOrders.length > 0) this.note(`on order: ${s.pendingOrders.join(', ')}`);
+    }
+
+    // --- fields
+    for (const plot of s.plots) {
+      if (!near(plot.x + 15, plot.z + 15, 32)) continue;
+      this.head(`FIELD #${plot.id} — ${plot.crop ?? 'empty'} ${plot.stage}${plot.watered ? '' : ' · NO WATER'}`);
+      if (plot.stage === 'empty' || plot.stage === 'harvested') {
+        for (const crop of Object.keys(DATA.crops)) {
+          const seeds = s.granary[`__seed_${crop}`] ?? 0;
+          this.btn(`Plant ${crop} (seed ×${seeds})`, seeds > 0 && s.time.phase === 'day' ? () => q({ c: 'plant', plotId: plot.id, crop }) : null);
+        }
+      }
+      if (plot.stage === 'planted') this.note(`grown ${plot.nightsGrown}/${DATA.crops[plot.crop as keyof typeof DATA.crops]?.growNights ?? '?'} nights`);
+      if (plot.stage === 'mature') this.btn('Harvest (combine pass)', s.time.phase === 'day' ? () => q({ c: 'harvest', plotId: plot.id }) : null);
+    }
+    if (s.job) this.note(`job: ${s.job.type} ${Math.round((s.job.t / s.job.total) * 100)}% — stay on the plot, work loadout`);
+
+    // --- build anywhere on owned land (south farm area, loosely)
+    this.head('BUILD');
+    const night = s.time.phase === 'night';
+    const tPrice = Math.round(DATA.turrets.haybale_nest.price * (night ? eco.turretNightPriceMult : 1));
+    this.btn(`Hay-bale Gun Nest here (${tPrice} cr${night ? ', 20s drop' : ''})`, s.credits >= tPrice ? () => q({ c: 'placeTurret', kind: 'haybale_nest', x: pos.x + Math.sin(pos.x) * 2 + 6, z: pos.z }) : null);
+    this.btn(`Sprinkler here (${eco.sprinklerPrice} cr)`, s.credits >= eco.sprinklerPrice ? () => q({ c: 'buySprinkler', x: pos.x + 3, z: pos.z + 3 }) : null);
+    this.btn(`New field plot (${eco.fieldPlotPrice} cr)`, s.plots.length < eco.maxPlotsM1 && s.credits >= eco.fieldPlotPrice ? () => q({ c: 'buyPlot' }) : null);
+
+    // --- paddock
+    if (near(W.playerFarm.paddock.x, W.playerFarm.paddock.z, 30)) {
+      this.head('PADDOCK');
+      for (const cow of s.cattle) {
+        if (!cow.dead && cow.ageWeeks >= eco.cattleMatureWeeks) {
+          this.btn(`Slaughter #${cow.id} (+${eco.cattleSlaughterFood} food)`, () => q({ c: 'slaughter', id: cow.id }));
+        }
+      }
+      this.note(`${s.cattle.filter((c) => !c.dead).length} head, ${s.cattle.filter((c) => !c.dead && c.ageWeeks >= eco.cattleMatureWeeks).length} mature`);
+    }
+  }
+}

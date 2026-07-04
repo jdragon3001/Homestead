@@ -97,3 +97,22 @@ with screenshots + zero uncaught errors + FPS check.
   in journal (see autotest output). evidence/p4-dusk-telegraph.png, p4-breach-open.png.
   Live check: N1 t=151s → 7 skitters spawned / 14 pts spent (matches drip curve; early-night
   0.7× surge means the first minute of N1 is intentionally quiet). Vitest 36/36.
+
+### 2026-07-04 17:52 — P5 complete
+- Sim: plant/harvest jobs (25s/40s per plot × 1.3 lifter × WEAKENED 0.7), growth at dawn
+  gated on live sprinklers, per-plant sale share, granary; freighter D7 loop (deliver last
+  week's orders → age cattle → deduct food BEFORE sale → sell/order; leaves at dusk);
+  seeds/weapons/calves/T2 sensor all order-ahead only ("delayed gratification is sacred");
+  WEAKENED stacks + recovery; cattle buy/mature 3wk/sell 500/slaughter 4 food; hay-bale
+  turret place (night ×1.5 + 20s drop)/disguise-until-fire/wreck repair 50%; barn repair
+  per-HP, free day reload, 6s night channel, 20s loadout swap; on-foot repair tool
+  (15 HP/s, 200 HP per charge, 5 charges).
+- UI/render: instanced crops w/ growth scale + crop colors, cattle, sprinklers, hay-bale
+  turrets, family NPCs, hovering freighter; context menu (B) for barn/freighter/fields/
+  paddock/build queueing serializable commands only.
+- GATE EVIDENCE: Vitest 42/42 — scripted week e2e (mature D5 → combine 420cr → food
+  deducted 267→sale → order → delivery next freighter), "ignored Spitter lowers sale"
+  (420 vs <336 after 4 nights of unanswered shelling), WEAKENED stack/slow/recover, turret
+  lifecycle, barn services, cattle lifecycle. Browser: ?autotest=all → PASS smoke/night21/
+  week1/night10combat (N10 = 2 breaches, director spent ≥85% budget, zero errors).
+  evidence/p5-farm-menu.png. Live FPS 145 with farm render active.

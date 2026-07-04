@@ -9,6 +9,7 @@ import { OutlinePipeline } from './outline';
 import { EnemyView } from './enemyView';
 import { FxView } from './fxView';
 import { GibSystem } from './gibs';
+import { FarmView } from './farmView';
 import type { SimEvent } from '../sim/events';
 import { DATA } from '../core/data';
 
@@ -20,6 +21,7 @@ export class GameRenderer {
   mechView: MechView;
   pilotView: ReturnType<typeof buildPilot>;
   enemyView: EnemyView;
+  farmView: FarmView;
   fx: FxView;
   gibs: GibSystem;
   private crate: THREE.Mesh;
@@ -46,6 +48,7 @@ export class GameRenderer {
     this.pilotView = buildPilot();
     this.scene.add(this.world, this.dome, this.mechView.root, this.pilotView.root);
     this.enemyView = new EnemyView(this.scene);
+    this.farmView = new FarmView(this.scene);
     this.fx = new FxView(this.scene);
     this.gibs = new GibSystem(this.scene);
     this.crate = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.2, 1.6), new THREE.MeshToonMaterial({ color: 0xd8b04a }));
@@ -136,6 +139,7 @@ export class GameRenderer {
     this.mechView.sync(state, this.walkPhase);
     this.pilotView.sync(state, this.walkPhase);
     this.enemyView.sync(state, performance.now() / 1000);
+    this.farmView.sync(state);
     this.fx.sync(state, dt);
     this.gibs.step(dt);
     const d = state.drone;

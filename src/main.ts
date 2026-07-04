@@ -5,6 +5,7 @@ import { GameRenderer } from './render/renderer';
 import { InputManager } from './ui/input';
 import { Hud } from './ui/hud';
 import { DebugConsole } from './ui/debug';
+import { ContextMenu } from './ui/contextMenu';
 import { maybeRunAutotest } from './autotest';
 
 function boot(): void {
@@ -101,6 +102,8 @@ function boot(): void {
   rigSync();
 
   const debug = new DebugConsole(app, input, loop, () => state);
+  const menu = new ContextMenu(app, input, () => state);
+  setInterval(() => menu.refresh(), 1000);
 
   // resume support (P7 wires the menu; ?resume=1 for now)
   if (params.get('resume') === '1') {
