@@ -4,6 +4,7 @@ import type { GameState, MechPartId } from './state';
 import type { TickInput } from './input';
 import type { SimEvent } from './events';
 import { clampToDome, isOnRoad } from './world';
+import { reloadAll } from './commands';
 
 export function partDestroyed(s: GameState, id: MechPartId): boolean {
   return s.mech.parts[id].hp <= 0;
@@ -20,7 +21,28 @@ export function mechCrawling(s: GameState): boolean {
 export function mechSystem(s: GameState, input: TickInput, dt: number, events: SimEvent[]): void {
   const def = DATA.mechs.workhorse;
   const m = s.mech;
-  if (m.destroyed) return;
+  if (m.destroyed) {
+    if (s.player.mode === 'foot') footSystem(s, input, dt, events);
+    return;
+  }
+
+  // barn loadout swap (§7.5: 20 s — caught at dusk in work loadout is the intended risk)
+  if (m.loadoutSwapT > 0) {
+    m.loadoutSwapT = Math.max(0, m.loadoutSwapT - dt);
+    if (m.loadoutSwapT === 0 && m.swapTarget !== null) {
+      m.loadout = m.swapTarget;
+      m.swapTarget = null;
+      events.push({ type: 'loadoutSwapped', mode: m.loadout });
+    }
+  }
+  // mid-night barn reload channel
+  if (m.reloadChannelT > 0) {
+    m.reloadChannelT = Math.max(0, m.reloadChannelT - dt);
+    if (m.reloadChannelT === 0) {
+      reloadAll(s);
+      events.push({ type: 'barnReloaded', instant: false });
+    }
+  }
 
   // --- heat & venting (§4.3)
   if (m.ventT > 0) {
@@ -107,6 +129,43 @@ function footSystem(s: GameState, input: TickInput, dt: number, events: SimEvent
     if (d < DATA.mechs.workhorse.radiusM + 2) {
       s.player.mode = 'mech';
       events.push({ type: 'mount' });
+      return;
     }
   }
+  // on-foot repair tool (§3.3): channel on damaged mech part / turret / sprinkler
+  if (input.interact) footRepair(s, dt, events);
+}
+
+function footRepair(s: GameState, dt: number, events: SimEvent[]): void {
+  const p = s.pilot;
+  if (p.repairCharges <= 0 && p.repairPool <= 0) return;
+  const rate = DATA.economy.repairToolHpPerS * dt;
+  const near = (x: number, z: number, r: number) => Math.hypot(p.pos.x - x, p.pos.z - z) < r;
+
+  let heal: ((amount: number) => number) | null = null; // returns actually-applied HP
+  // mech parts (damaged but not destroyed are field-repairable, §4.1)
+  if (!s.mech.destroyed && near(s.mech.pos.x, s.mech.pos.z, 5)) {
+    const part = Object.values(s.mech.parts).find((pt) => pt.hp > 0 && pt.hp < pt.max);
+    if (part) heal = (a) => { const b = part.hp; part.hp = Math.min(part.max, part.hp + a); return part.hp - b; };
+  }
+  if (!heal) {
+    const t = s.turrets.find((t) => !t.destroyed && t.hp < DATA.turrets[t.kind as keyof typeof DATA.turrets].hp && near(t.x, t.z, 4));
+    if (t) {
+      const max = DATA.turrets[t.kind as keyof typeof DATA.turrets].hp;
+      heal = (a) => { const b = t.hp; t.hp = Math.min(max, t.hp + a); return t.hp - b; };
+    }
+  }
+  if (!heal) {
+    const sp = s.sprinklers.find((sp) => (sp.destroyed || sp.hp < DATA.economy.sprinklerHp) && near(sp.x, sp.z, 4));
+    if (sp) heal = (a) => { const b = sp.hp; sp.hp = Math.min(DATA.economy.sprinklerHp, sp.hp + a); if (sp.hp > 0) sp.destroyed = false; return sp.hp - b; };
+  }
+  if (!heal) return;
+  if (p.repairPool <= 0) {
+    p.repairCharges -= 1;
+    p.repairPool = 200;
+    events.push({ type: 'repairChargeUsed', left: p.repairCharges });
+  }
+  const applied = heal(Math.min(rate, p.repairPool));
+  p.repairPool -= applied;
+  if (applied > 0) events.push({ type: 'repairTick' });
 }

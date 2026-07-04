@@ -57,6 +57,8 @@ export interface MechState {
   weapons: { L: WeaponSlotState; R: WeaponSlotState; S: WeaponSlotState };
   loadout: LoadoutMode;
   loadoutSwapT: number; // >0 while swapping at barn
+  swapTarget: LoadoutMode | null;
+  reloadChannelT: number; // mid-night barn reload channel (§5)
   overdriving: boolean;
   destroyed: boolean;
   overloadT: number;   // klaxon countdown once triggered; 0 = idle
@@ -69,6 +71,7 @@ export interface PilotState {
   hp: number;
   weapon: WeaponSlotState;
   repairCharges: number;
+  repairPool: number; // HP remaining in the active charge (200/charge)
   alive: boolean;
 }
 
@@ -204,6 +207,10 @@ export interface GameState {
   bunkerDoorHp: number;
   director: { spendCredit: number; spent: number; spawned: Record<string, number>; opened: string[] };
   dawnCleanupT: number;
+  job: { type: 'plant' | 'harvest'; plotId: number; crop: string | null; t: number; total: number } | null;
+  ownedWeapons: string[];
+  pendingOrders: string[]; // delivered next freighter (§10 "delayed gratification is sacred")
+  freighterPresent: boolean;
 }
 
 export function weaponSlot(id: WeaponId | null, reserveMult = 1): WeaponSlotState {
@@ -234,6 +241,8 @@ export function createMech(pos: Vec2): MechState {
     },
     loadout: 'work',
     loadoutSwapT: 0,
+    swapTarget: null,
+    reloadChannelT: 0,
     overdriving: false,
     destroyed: false,
     overloadT: 0,
@@ -290,6 +299,7 @@ export function createRun(seed: string, knobs: Knobs, rng: RngState, startCredit
       hp: DATA.economy.pilotHp,
       weapon: weaponSlot('pilot_shotgun'),
       repairCharges: DATA.economy.repairCharges,
+      repairPool: 0,
       alive: true,
     },
     enemies: [],
@@ -314,7 +324,11 @@ export function createRun(seed: string, knobs: Knobs, rng: RngState, startCredit
       fleeing: false,
     })),
     turrets: [],
-    npcs: [],
+    npcs: [
+      { id: nextId++, name: 'Rosa', role: 'spouse', pos: { x: pf.farmhouse.x + 4, z: pf.farmhouse.z - 3 }, hp: 100, alive: true, inBunker: false, task: 'suite' },
+      { id: nextId++, name: 'June', role: 'kid', pos: { x: pf.farmhouse.x - 5, z: pf.farmhouse.z + 2 }, hp: 60, alive: true, inBunker: false, task: 'chores' },
+      { id: nextId++, name: 'Cole', role: 'kid', pos: { x: pf.farmhouse.x + 8, z: pf.farmhouse.z + 5 }, hp: 60, alive: true, inBunker: false, task: 'chores' },
+    ],
     granary: {},
     meatFood: 0,
     weakenedStacks: 0,
@@ -322,6 +336,10 @@ export function createRun(seed: string, knobs: Knobs, rng: RngState, startCredit
     bunkerDoorHp: DATA.economy.bunkerDoorHp,
     director: { spendCredit: 0, spent: 0, spawned: {}, opened: [] },
     dawnCleanupT: 0,
+    job: null,
+    ownedWeapons: ['autocannon'],
+    pendingOrders: [],
+    freighterPresent: false,
     nextId,
   };
 }

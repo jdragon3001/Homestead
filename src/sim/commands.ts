@@ -1,0 +1,207 @@
+// Player economy/farm/barn commands — all serializable (§1.4), validated here.
+import { DATA } from '../core/data';
+import type { GameState, LoadoutMode } from './state';
+import { weaponSlot } from './state';
+import type { SimCommand } from './input';
+import type { SimEvent } from './events';
+
+const eco = DATA.economy;
+const W = DATA.world;
+
+function nearBarn(state: GameState): boolean {
+  const p = state.player.mode === 'mech' ? state.mech.pos : state.pilot.pos;
+  return Math.hypot(p.x - W.playerFarm.barn.x, p.z - W.playerFarm.barn.z) < 22;
+}
+
+function nearDepot(state: GameState): boolean {
+  const p = state.player.mode === 'mech' ? state.mech.pos : state.pilot.pos;
+  return Math.hypot(p.x - W.depot.x, p.z - W.depot.z) < 30;
+}
+
+function fail(events: SimEvent[], why: string): void {
+  events.push({ type: 'cmdFail', why });
+}
+
+export function handleCommand(state: GameState, cmd: SimCommand, events: SimEvent[]): boolean {
+  switch (cmd.c) {
+    case 'plant': {
+      const { plotId, crop } = cmd as unknown as { plotId: number; crop: string };
+      const plot = state.plots.find((p) => p.id === plotId);
+      const seedKey = `__seed_${crop}`;
+      if (!plot || (plot.stage !== 'empty' && plot.stage !== 'harvested')) return fail(events, 'plot not empty'), true;
+      if (state.time.phase !== 'day') return fail(events, 'plant by day'), true;
+      if ((state.granary[seedKey] ?? 0) < 1) return fail(events, `no ${crop} seed — order from the freighter`), true;
+      state.granary[seedKey] = (state.granary[seedKey] ?? 0) - 1;
+      state.job = { type: 'plant', plotId, crop, t: 0, total: eco.planterPassSPerPlot };
+      events.push({ type: 'jobStart', job: 'plant', plotId });
+      return true;
+    }
+    case 'harvest': {
+      const { plotId } = cmd as unknown as { plotId: number };
+      const plot = state.plots.find((p) => p.id === plotId);
+      if (!plot || plot.stage !== 'mature') return fail(events, 'nothing mature here'), true;
+      if (state.time.phase !== 'day') return fail(events, 'harvest by day'), true;
+      state.job = { type: 'harvest', plotId, crop: plot.crop, t: 0, total: eco.combinePassSPerPlot };
+      events.push({ type: 'jobStart', job: 'harvest', plotId });
+      return true;
+    }
+    case 'buyPlot': {
+      if (state.plots.length >= eco.maxPlotsM1) return fail(events, 'max plots (M1: 4)'), true;
+      if (state.credits < eco.fieldPlotPrice) return fail(events, 'not enough credits'), true;
+      const origin = W.playerFarm.fieldOrigins[state.plots.length];
+      if (!origin) return fail(events, 'no land'), true;
+      state.credits -= eco.fieldPlotPrice;
+      state.plots.push({ id: state.nextId++, x: origin.x, z: origin.z, crop: null, stage: 'empty', nightsGrown: 0, plants: [], watered: false });
+      events.push({ type: 'plotBought', count: state.plots.length });
+      return true;
+    }
+    case 'buySprinkler': {
+      const { x, z } = cmd as unknown as { x: number; z: number };
+      if (state.credits < eco.sprinklerPrice) return fail(events, 'not enough credits'), true;
+      state.credits -= eco.sprinklerPrice;
+      state.sprinklers.push({ id: state.nextId++, x, z, hp: eco.sprinklerHp, destroyed: false });
+      events.push({ type: 'sprinklerPlaced', x, z });
+      return true;
+    }
+    case 'placeTurret': {
+      const { x, z } = cmd as unknown as { x: number; z: number };
+      const def = DATA.turrets.haybale_nest;
+      const night = state.time.phase === 'night';
+      const price = Math.round(def.price * (night ? eco.turretNightPriceMult : 1));
+      if (state.credits < price) return fail(events, 'not enough credits'), true;
+      state.credits -= price;
+      const snap = def.gridSnapM;
+      state.turrets.push({
+        id: state.nextId++,
+        kind: 'haybale_nest',
+        x: Math.round(x / snap) * snap,
+        z: Math.round(z / snap) * snap,
+        hp: def.hp,
+        destroyed: false,
+        revealed: false,
+        cooldownT: night ? eco.turretNightDeliveryS : eco.turretBuildS, // build/delivery delay before first shot
+      });
+      events.push({ type: 'turretPlaced', x, z, night });
+      return true;
+    }
+    case 'repairTurret': {
+      const { id } = cmd as unknown as { id: number };
+      const t = state.turrets.find((t) => t.id === id);
+      if (!t || !t.destroyed) return fail(events, 'no wreck'), true;
+      const def = DATA.turrets[t.kind as keyof typeof DATA.turrets];
+      const price = Math.round(def.price * eco.turretRepairPriceShare);
+      if (state.credits < price) return fail(events, 'not enough credits'), true;
+      state.credits -= price;
+      t.destroyed = false;
+      t.hp = def.hp;
+      t.revealed = false;
+      events.push({ type: 'turretRepaired', id });
+      return true;
+    }
+    case 'barnRepair': {
+      if (!nearBarn(state)) return fail(events, 'not at the barn'), true;
+      if (state.mech.destroyed) return fail(events, 'mech is gone for this run'), true;
+      let missing = 0;
+      for (const p of Object.values(state.mech.parts)) missing += p.max - p.hp;
+      const cost = Math.ceil(missing * eco.mechRepairCrPerHp);
+      if (cost === 0) return fail(events, 'no damage'), true;
+      if (state.credits < cost) return fail(events, 'not enough credits'), true;
+      state.credits -= cost;
+      for (const p of Object.values(state.mech.parts)) p.hp = p.max;
+      state.mech.corrode = [];
+      events.push({ type: 'mechRepaired', cost });
+      return true;
+    }
+    case 'barnReload': {
+      if (!nearBarn(state)) return fail(events, 'not at the barn'), true;
+      if (state.time.phase === 'day') {
+        reloadAll(state);
+        events.push({ type: 'barnReloaded', instant: true });
+      } else {
+        state.mech.reloadChannelT = eco.barnMidnightReloadChannelS;
+        events.push({ type: 'barnReloadStart' });
+      }
+      return true;
+    }
+    case 'swapLoadout': {
+      const { mode } = cmd as unknown as { mode: LoadoutMode };
+      if (!nearBarn(state)) return fail(events, 'not at the barn'), true;
+      if (state.mech.loadout === mode || state.mech.loadoutSwapT > 0) return true;
+      state.mech.loadoutSwapT = eco.loadoutSwapS;
+      state.mech.swapTarget = mode;
+      events.push({ type: 'loadoutSwapStart', mode, seconds: eco.loadoutSwapS });
+      return true;
+    }
+    case 'equip': {
+      const { slot, weapon } = cmd as unknown as { slot: 'L' | 'R' | 'S'; weapon: string | null };
+      if (!nearBarn(state)) return fail(events, 'not at the barn'), true;
+      if (weapon !== null && !state.ownedWeapons.includes(weapon)) return fail(events, 'not owned'), true;
+      const wdef = weapon !== null ? DATA.weapons[weapon as keyof typeof DATA.weapons] : null;
+      if (wdef && ((wdef.slot === 'shoulder') !== (slot === 'S'))) return fail(events, 'wrong slot'), true;
+      state.mech.weapons[slot] = weaponSlot(weapon as never, DATA.mechs.workhorse.ammoReserveMult);
+      events.push({ type: 'equipped', slot, weapon });
+      return true;
+    }
+    case 'order': {
+      const { item } = cmd as unknown as { item: string };
+      if (!state.freighterPresent || !nearDepot(state)) return fail(events, 'freighter not here'), true;
+      const entry = [
+        ...['scatter_cannon', 'flamer', 'grenade_pod'].map((id) => ({ id, price: DATA.weapons[id as keyof typeof DATA.weapons].price })),
+        { id: 'calf', price: eco.calfPrice },
+        { id: 'seed_quickroot', price: eco.seedPrices.quickroot },
+        { id: 'seed_dome_wheat', price: eco.seedPrices.dome_wheat },
+        { id: 'seed_sugarleaf', price: eco.seedPrices.sugarleaf },
+        { id: 'sensor_t2', price: eco.sensorTierPrices['2'] },
+      ].find((e) => e.id === item);
+      if (!entry) return fail(events, 'not in catalog'), true;
+      if (state.credits < entry.price) return fail(events, 'not enough credits'), true;
+      state.credits -= entry.price;
+      state.pendingOrders.push(item);
+      events.push({ type: 'ordered', item, price: entry.price });
+      return true;
+    }
+    case 'sellAll':
+      if (!state.freighterPresent || !nearDepot(state)) return fail(events, 'freighter not here'), true;
+      return false; // handled by economy (needs events order) — see sim.ts
+    case 'sellCattle': {
+      const { id } = cmd as unknown as { id: number };
+      if (!state.freighterPresent || !nearDepot(state)) return fail(events, 'freighter not here'), true;
+      const c = state.cattle.find((c) => c.id === id && !c.dead);
+      if (!c || c.ageWeeks < eco.cattleMatureWeeks) return fail(events, 'not a mature head'), true;
+      state.cattle = state.cattle.filter((x) => x.id !== id);
+      state.credits += eco.cattleSellPrice;
+      state.stats.creditsEarned += eco.cattleSellPrice;
+      events.push({ type: 'cattleSold', id });
+      return true;
+    }
+    case 'slaughter': {
+      const { id } = cmd as unknown as { id: number };
+      const c = state.cattle.find((c) => c.id === id && !c.dead);
+      if (!c || c.ageWeeks < eco.cattleMatureWeeks) return fail(events, 'not a mature head'), true;
+      state.cattle = state.cattle.filter((x) => x.id !== id);
+      state.meatFood += eco.cattleSlaughterFood;
+      events.push({ type: 'slaughtered', id, food: state.meatFood });
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+export function reloadAll(state: GameState): void {
+  const mult = DATA.mechs.workhorse.ammoReserveMult;
+  for (const slot of Object.values(state.mech.weapons)) {
+    if (slot.id !== null) {
+      const def = DATA.weapons[slot.id];
+      slot.mag = def.mag;
+      slot.reserve = Math.round(def.reserve * mult);
+      slot.reloadT = 0;
+    }
+  }
+  const pw = state.pilot.weapon;
+  if (pw.id !== null) {
+    pw.mag = DATA.weapons[pw.id].mag;
+    pw.reserve = DATA.weapons[pw.id].reserve;
+  }
+  state.pilot.repairCharges = eco.repairCharges;
+}

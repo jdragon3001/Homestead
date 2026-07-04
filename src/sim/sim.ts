@@ -13,6 +13,10 @@ import { mechSystem } from './mech';
 import { combatSystem } from './combat';
 import { enemySystem, spawnEnemy } from './enemyAi';
 import { directorSystem, dawnCleanupSystem, onNightStart, onDawn } from './director';
+import { farmSystem, growthAtDawn } from './farm';
+import { turretSystem } from './turrets';
+import { freighterArrive, freighterDepart, freighterSell } from './economy';
+import { handleCommand } from './commands';
 
 export const TICK_DT = 1 / DATA.time.tickHz;
 
@@ -31,14 +35,24 @@ export function simulate(state: GameState, input: TickInput): SimEvent[] {
 
   applyCommands(state, input, events);
   timeSystem(state, TICK_DT, events);
-  for (const e of events) {
+  for (let i = 0; i < events.length; i++) {
+    const e = events[i]!;
     if (e.type === 'nightStart') onNightStart(state, events);
-    else if (e.type === 'dawn') onDawn(state, events);
+    else if (e.type === 'dawn') {
+      onDawn(state, events);
+      growthAtDawn(state, events);
+    } else if (e.type === 'dusk') {
+      freighterDepart(state, events);
+    } else if (e.type === 'newDay' && (e as { dayOfWeek?: number }).dayOfWeek === DATA.time.freighterDay) {
+      freighterArrive(state, events);
+    }
   }
   mechSystem(state, input, TICK_DT, events);
   combatSystem(state, input, TICK_DT, events);
   directorSystem(state, TICK_DT, events);
   enemySystem(state, TICK_DT, events);
+  turretSystem(state, TICK_DT, events);
+  farmSystem(state, TICK_DT, events);
   dawnCleanupSystem(state, TICK_DT, events);
 
   state.tick += 1;
@@ -47,6 +61,12 @@ export function simulate(state: GameState, input: TickInput): SimEvent[] {
 
 function applyCommands(state: GameState, input: TickInput, events: SimEvent[]): void {
   for (const cmd of input.commands) {
+    if (cmd.c === 'sellAll') {
+      // validated in commands.ts, executed here to keep economy imports one-way
+      if (handleCommand(state, cmd, events) === false) freighterSell(state, events);
+      continue;
+    }
+    if (handleCommand(state, cmd, events)) continue;
     switch (cmd.c) {
       case 'debugSpawn': {
         const c = cmd as { enemy: string; count: number; x: number; z: number };
