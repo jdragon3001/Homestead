@@ -4,7 +4,8 @@
 import { DATA } from '../core/data';
 import { seedRng } from '../core/rng';
 import type { GameState, Knobs } from './state';
-import { createRun } from './state';
+import { createRun, weaponSlot } from './state';
+import { damageMechPart } from './combat';
 import type { TickInput } from './input';
 import type { SimEvent } from './events';
 import { timeSystem } from './time';
@@ -48,6 +49,23 @@ function applyCommands(state: GameState, input: TickInput, events: SimEvent[]): 
           spawnEnemy(state, c.enemy, c.x + Math.sin(a) * ring, c.z + Math.cos(a) * ring);
         }
         events.push({ type: 'log', msg: `[debug] spawned ${c.count} ${c.enemy}` });
+        break;
+      }
+      case 'debugLoadout': {
+        state.mech.loadout = 'combat';
+        state.mech.weapons.L = weaponSlot('autocannon');
+        state.mech.weapons.R = weaponSlot('scatter_cannon');
+        state.mech.weapons.S = weaponSlot('grenade_pod');
+        events.push({ type: 'log', msg: '[debug] combat loadout: AC / scatter / grenades (+flamer via debugFlamer)' });
+        break;
+      }
+      case 'debugFlamer':
+        state.mech.weapons.R = weaponSlot('flamer');
+        events.push({ type: 'log', msg: '[debug] right arm: flamer' });
+        break;
+      case 'debugDamage': {
+        const c = cmd as unknown as { part: string; amount: number };
+        damageMechPart(state, c.part as never, c.amount, events);
         break;
       }
       case 'debugCredits':

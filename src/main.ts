@@ -23,15 +23,24 @@ function boot(): void {
 
   let sprinting = false;
   let aiming = false;
+  let hitStopUntil = 0;
+  let forced: { input: Partial<import('./sim/input').TickInput>; ticks: number } | null = null;
 
   const loopHooks = {
     tick() {
+      if (performance.now() < hitStopUntil) return; // hit-stop: sim freezes, render breathes
       if (input.consumeShoulderSwap()) gfx.rig.shoulderRight = !gfx.rig.shoulderRight;
       const i = input.sample();
       i.yaw = input.yaw;
+      if (forced && forced.ticks > 0) {
+        Object.assign(i, forced.input);
+        forced.ticks -= 1;
+        if (forced.ticks <= 0) forced = null;
+      }
       sprinting = i.sprint;
       aiming = i.aim;
       const events = simulate(state, i);
+      gfx.handleEvents(events, state);
       for (const e of events) {
         switch (e.type) {
           case 'dusk':
@@ -53,6 +62,24 @@ function boot(): void {
             break;
           case 'mount':
             hud.say('Mounted up.');
+            break;
+          case 'hitStop':
+            hitStopUntil = performance.now() + (e as unknown as { ms: number }).ms;
+            break;
+          case 'droneLanded':
+            hud.say('Ammo drop. Grab it.');
+            break;
+          case 'ammoRefill':
+            hud.say('Reserves topped off.');
+            break;
+          case 'eject':
+            hud.say((e as unknown as { survived: boolean }).survived ? 'Ejected. Still breathing.' : 'Ejection failed.');
+            break;
+          case 'klaxon':
+            hud.say('REACTOR OVERLOAD ARMED', 4);
+            break;
+          case 'gnawAttach':
+            hud.say('One’s on the hull — sprint or blast it off.', 2.5);
             break;
         }
       }
@@ -93,8 +120,15 @@ function boot(): void {
     loop,
     /** Synchronous sim stepping for automated playtests (rAF is dead in hidden tabs). */
     step(nTicks: number) {
-      for (let i = 0; i < nTicks; i++) loopHooks.tick();
+      for (let i = 0; i < nTicks; i++) {
+        hitStopUntil = 0; // real-time hit-stop would freeze synchronous stepping
+        loopHooks.tick();
+      }
       loopHooks.render(0);
+    },
+    /** Force partial input for the next N ticks (playtest driving). */
+    force(partial: Partial<import('./sim/input').TickInput>, ticks: number) {
+      forced = { input: partial, ticks };
     },
   };
   console.log(`HOMESTEAD dev build — seed "${seed}". F8 = debug console.`);

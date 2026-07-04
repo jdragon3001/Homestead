@@ -1,0 +1,121 @@
+// Instanced Vermin rendering (§1.3): one InstancedMesh per kind per pose (walking/crawling),
+// per-instance tint for damage state. Dead bodies render via the crawl pose flattened.
+import * as THREE from 'three';
+import { DATA } from '../core/data';
+import type { GameState } from '../sim/state';
+import { toonRamp } from './toon';
+
+const MAX = DATA.spawn.concurrentCap + 50;
+
+function skitterGeo(): THREE.BufferGeometry {
+  // chunky beetle: body + head lump fused into one geometry for instancing
+  const body = new THREE.SphereGeometry(0.55, 8, 6);
+  body.scale(1, 0.62, 1.25);
+  body.translate(0, 0.42, 0);
+  const head = new THREE.SphereGeometry(0.3, 6, 5);
+  head.translate(0, 0.35, 0.62);
+  const merged = mergeGeos([body, head]);
+  return merged;
+}
+
+function spitterGeo(): THREE.BufferGeometry {
+  const body = new THREE.SphereGeometry(0.85, 8, 6);
+  body.scale(1.05, 0.75, 1.3);
+  body.translate(0, 0.65, 0);
+  const sac = new THREE.SphereGeometry(0.55, 8, 6);
+  sac.translate(0, 1.15, -0.55);
+  return mergeGeos([body, sac]);
+}
+
+function mergeGeos(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  // minimal merge (positions+normals) to avoid importing BufferGeometryUtils
+  const nonIndexed = geos.map((g) => g.toNonIndexed());
+  let total = 0;
+  for (const g of nonIndexed) total += g.getAttribute('position').count;
+  const pos = new Float32Array(total * 3);
+  const nor = new Float32Array(total * 3);
+  let off = 0;
+  for (const g of nonIndexed) {
+    const p = g.getAttribute('position');
+    const n = g.getAttribute('normal');
+    pos.set(p.array as Float32Array, off * 3);
+    nor.set(n.array as Float32Array, off * 3);
+    off += p.count;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  return out;
+}
+
+export class EnemyView {
+  private meshes: Record<string, THREE.InstancedMesh> = {};
+  private dummy = new THREE.Object3D();
+  private color = new THREE.Color();
+
+  constructor(scene: THREE.Scene) {
+    const mk = (geo: THREE.BufferGeometry, color: number): THREE.InstancedMesh => {
+      const mat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp() });
+      const m = new THREE.InstancedMesh(geo, mat, MAX);
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      m.count = 0;
+      m.castShadow = true;
+      m.frustumCulled = false;
+      this.color.set(color);
+      for (let i = 0; i < MAX; i++) m.setColorAt(i, this.color);
+      scene.add(m);
+      return m;
+    };
+    this.meshes['skitter'] = mk(skitterGeo(), 0x7a4f8e);
+    this.meshes['spitter'] = mk(spitterGeo(), 0x5e8e4f);
+  }
+
+  sync(state: GameState, timeS: number): void {
+    const counts: Record<string, number> = { skitter: 0, spitter: 0 };
+    const base: Record<string, number> = { skitter: 0x7a4f8e, spitter: 0x5e8e4f };
+    for (const e of state.enemies) {
+      const mesh = this.meshes[e.kind];
+      if (!mesh) continue;
+      const i = counts[e.kind]!;
+      if (i >= MAX) continue;
+      counts[e.kind] = i + 1;
+      const def = DATA.enemies[e.kind as keyof typeof DATA.enemies];
+      this.dummy.position.set(e.pos.x, 0, e.pos.z);
+      this.dummy.rotation.set(0, e.yaw, 0);
+      if (e.dead) {
+        this.dummy.scale.set(1.15, 0.28, 1.15); // squashed corpse
+        this.dummy.rotation.z = 0.4;
+      } else if (e.crawling) {
+        this.dummy.scale.set(1, 0.55, 1); // dragging low
+        const drag = Math.sin(timeS * 6 + e.id) * 0.05;
+        this.dummy.position.y = drag;
+      } else {
+        const skitterScale = e.kind === 'skitter' ? 1 : 1.4;
+        const bob = Math.abs(Math.sin(timeS * (e.kind === 'skitter' ? 14 : 6) + e.id * 1.7)) * 0.08;
+        this.dummy.scale.setScalar(skitterScale);
+        this.dummy.position.y = bob;
+      }
+      if (e.attached) {
+        this.dummy.position.y = 2.2 + Math.sin(e.id) * 1.2; // clinging to the hull
+        this.dummy.rotation.x = -0.8;
+      }
+      this.dummy.updateMatrix();
+      mesh.setMatrixAt(i, this.dummy.matrix);
+      // tint: darker as hp drops; burned = charred; dead = grey-green
+      const hpFrac = Math.max(0, e.hp / def.hp);
+      this.color.set(base[e.kind]!);
+      if (e.dead) this.color.multiplyScalar(0.35);
+      else {
+        this.color.multiplyScalar(0.55 + 0.45 * hpFrac);
+        if (e.burnT > 0) this.color.lerp(new THREE.Color(0x1a1208), 0.5);
+        if (e.kind === 'spitter' && e.sacHp === 0) this.color.multiplyScalar(0.7);
+      }
+      mesh.setColorAt(i, this.color);
+    }
+    for (const [kind, mesh] of Object.entries(this.meshes)) {
+      mesh.count = counts[kind]!;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
+  }
+}

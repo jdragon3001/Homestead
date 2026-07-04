@@ -34,3 +34,20 @@ Cross-engine determinism is NOT required by M1 criteria.
 One shader covers instanced swarms and static meshes alike; inverted-hull would need
 per-mesh duplication and breaks on InstancedMesh scaling. Toon = MeshToonMaterial with
 3-step gradient ramp.
+
+## D-006 (P3) Goal scorer distance decay + spitter crop weighting
+§8.2 gives category weights; §6 says Spitters "target crops when unengaged". Pure category
+dominance made crops unreachable (cattle 10 always beats crops 8 at any distance). Resolution:
+score = weight×100 − dist×2 (≈50 m per weight point) and crop targets carry the crop's
+aggroWeightMult (Sugarleaf ×2 ⇒ 16, above cattle). PRD-consistent: keeps the §8.2 ordering
+at comparable distances, honors §6's crop-artillery role, makes Sugarleaf genuinely risky.
+
+## D-007 (P3) Sim = mutable state
+ECC user rule prefers immutability; PRD §1.2 mandates simulate(state,...) as the single
+writer at 60 Hz. Structural cloning per tick is a perf non-starter; PRD wins on architecture.
+Discipline kept: sim is the ONLY writer, render reads, inputs are serialized commands.
+
+## D-008 (P3) Gnaw shake-off
+PRD: "shake off via melee or ally fire" — M1 has no melee weapon and no allies. M1 counters:
+scatter-cannon/flamer blast hits attached Skitters (they're on your hull), or overdrive
+sprint (35%/s detach roll). Logged for M2 revisit when Ripper Saw lands.

@@ -66,15 +66,55 @@ export function buildMech(): MechView {
 
   const parts = { cab, lArm, rArm, lLeg, rLeg };
 
+  // per-part material instances so damage tinting is independent
+  for (const group of Object.values(parts)) {
+    group.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.material = (o.material as THREE.Material).clone();
+    });
+  }
+
+  const smoke = new THREE.Mesh(
+    new THREE.SphereGeometry(0.8, 6, 6),
+    new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.5, depthWrite: false }),
+  );
+  smoke.visible = false;
+  root.add(smoke);
+
+  const damageTint = new THREE.Color();
   function sync(state: GameState, walkPhase: number): void {
     const m = state.mech;
     root.position.set(m.pos.x, 0, m.pos.z);
     root.rotation.y = m.yaw;
-    // walk cycle: leg swing + body bob
-    lLeg.rotation.x = Math.sin(walkPhase) * 0.5;
-    rLeg.rotation.x = -Math.sin(walkPhase) * 0.5;
-    root.position.y = Math.abs(Math.sin(walkPhase)) * 0.12;
+    const crawling = m.parts.lLeg.hp <= 0 || m.parts.rLeg.hp <= 0;
+    // walk cycle: leg swing + body bob (dragging when crawling)
+    lLeg.rotation.x = Math.sin(walkPhase) * (crawling ? 0.15 : 0.5);
+    rLeg.rotation.x = -Math.sin(walkPhase) * (crawling ? 0.15 : 0.5);
+    root.position.y = crawling ? -1.6 : Math.abs(Math.sin(walkPhase)) * 0.12;
+    root.rotation.x = crawling ? 0.35 : 0;
     root.visible = !m.destroyed;
+
+    // §4.1 visual damage states at 100/60/25%: tint darkens, smoke at low cab
+    for (const [key, group] of Object.entries(parts)) {
+      const p = m.parts[key as keyof typeof m.parts];
+      const frac = p.hp / p.max;
+      group.visible = p.hp > 0 || key === 'cab';
+      const corroded = m.corrode.some((c) => c.part === key);
+      group.traverse((o) => {
+        if (o instanceof THREE.Mesh && 'color' in o.material) {
+          const mat = o.material as THREE.MeshToonMaterial;
+          const base = (mat.userData['base'] as THREE.Color | undefined) ?? (mat.userData['base'] = mat.color.clone()) as THREE.Color;
+          damageTint.copy(base);
+          if (frac < 1) damageTint.multiplyScalar(0.45 + 0.55 * Math.max(0.25, frac));
+          if (corroded) damageTint.lerp(new THREE.Color(0x3fae2a), 0.35);
+          mat.color.copy(damageTint);
+        }
+      });
+    }
+    smoke.visible = m.parts.cab.hp / m.parts.cab.max < 0.6;
+    if (smoke.visible) {
+      smoke.position.set(0, 6.6 + Math.sin(walkPhase * 2) * 0.2, 0);
+      smoke.scale.setScalar(0.8 + (1 - m.parts.cab.hp / m.parts.cab.max));
+    }
   }
 
   return { root, parts, sync };

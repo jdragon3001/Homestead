@@ -6,6 +6,11 @@ import { buildMech, buildPilot, type MechView } from './mechView';
 import { Sky } from './sky';
 import { CameraRig } from './cameraRig';
 import { OutlinePipeline } from './outline';
+import { EnemyView } from './enemyView';
+import { FxView } from './fxView';
+import { GibSystem } from './gibs';
+import type { SimEvent } from '../sim/events';
+import { DATA } from '../core/data';
 
 export class GameRenderer {
   renderer: THREE.WebGLRenderer;
@@ -14,6 +19,10 @@ export class GameRenderer {
   sky: Sky;
   mechView: MechView;
   pilotView: ReturnType<typeof buildPilot>;
+  enemyView: EnemyView;
+  fx: FxView;
+  gibs: GibSystem;
+  private crate: THREE.Mesh;
   private outline: OutlinePipeline;
   private world: THREE.Group;
   private dome: THREE.Mesh;
@@ -36,6 +45,12 @@ export class GameRenderer {
     this.mechView = buildMech();
     this.pilotView = buildPilot();
     this.scene.add(this.world, this.dome, this.mechView.root, this.pilotView.root);
+    this.enemyView = new EnemyView(this.scene);
+    this.fx = new FxView(this.scene);
+    this.gibs = new GibSystem(this.scene);
+    this.crate = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.2, 1.6), new THREE.MeshToonMaterial({ color: 0xd8b04a }));
+    this.crate.visible = false;
+    this.scene.add(this.crate);
     this.outline = new OutlinePipeline(this.renderer, this.scene, this.rig.camera);
 
     window.addEventListener('resize', () => {
@@ -49,6 +64,40 @@ export class GameRenderer {
 
   cameraColliders(): THREE.Object3D[] {
     return this.world.children.filter((o) => o !== this.world.children[0]); // skip ground disc
+  }
+
+  /** Route sim events to VFX/feel systems. Called from the tick loop. */
+  handleEvents(events: SimEvent[], state: GameState): void {
+    const V = DATA.vfx;
+    for (const e of events) {
+      this.fx.handleEvent(e, state);
+      switch (e.type) {
+        case 'shot':
+          this.rig.addTrauma((e['recoil'] as number) * V.traumaPerShotMult * 3);
+          break;
+        case 'gib':
+          this.gibs.burst(e['x'] as number, e['z'] as number, 'vermin', V.gibsPerLegLoss);
+          break;
+        case 'enemyKilled':
+          this.gibs.burst(e['x'] as number, e['z'] as number, 'vermin', V.gibsPerDeath);
+          break;
+        case 'mechHit':
+          this.rig.addTrauma(V.traumaPerHitTaken * 0.4);
+          break;
+        case 'mechPartDestroyed':
+          this.gibs.burst(state.mech.pos.x, state.mech.pos.z, 'mech', 4);
+          this.rig.addTrauma(0.7);
+          break;
+        case 'mechDestroyed':
+          this.gibs.burst(e['x'] as number, e['z'] as number, 'mech', 12);
+          this.rig.addTrauma(1);
+          break;
+        case 'explosion':
+        case 'sacDetonate':
+          this.rig.addTrauma(V.traumaPerExplosion);
+          break;
+      }
+    }
   }
 
   render(state: GameState, sprinting: boolean, aiming: boolean): void {
@@ -67,6 +116,12 @@ export class GameRenderer {
 
     this.mechView.sync(state, this.walkPhase);
     this.pilotView.sync(state, this.walkPhase);
+    this.enemyView.sync(state, performance.now() / 1000);
+    this.fx.sync(state, dt);
+    this.gibs.step(dt);
+    const d = state.drone;
+    this.crate.visible = d !== null && d.landed;
+    if (d && d.landed) this.crate.position.set(d.crateX, 0.6, d.crateZ);
     this.rig.sync(state, this.cameraColliders(), sprinting, aiming, dt);
     this.outline.render();
   }

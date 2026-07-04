@@ -25,7 +25,7 @@ export function spawnEnemy(state: GameState, kind: string, x: number, z: number)
   return e;
 }
 
-interface Target { type: 'cattle' | 'peopleOutside' | 'crops' | 'defenses' | 'bunkerDoor' | 'attackMech'; id: number; x: number; z: number }
+interface Target { type: 'cattle' | 'peopleOutside' | 'crops' | 'defenses' | 'bunkerDoor' | 'attackMech'; id: number; x: number; z: number; weightMult?: number }
 
 function categoryWeight(state: GameState, type: Target['type'], isSpitter: boolean, aggro: boolean): number {
   switch (type) {
@@ -64,7 +64,7 @@ function gatherTargets(state: GameState, e: EnemyState): Target[] {
         const d = Math.hypot(px - e.pos.x, pz - e.pos.z);
         if (d < bestD) { bestD = d; best = { x: px, z: pz }; }
       }
-      if (best) for (let i = 0; i < Math.round(aggroMult); i++) out.push({ type: 'crops', id: plot.id, x: best.x, z: best.z });
+      if (best) out.push({ type: 'crops', id: plot.id, x: best.x, z: best.z, weightMult: aggroMult });
     }
   }
   for (const t of state.turrets) if (!t.destroyed) out.push({ type: 'defenses', id: t.id, x: t.x, z: t.z });
@@ -81,9 +81,9 @@ function chooseGoal(state: GameState, e: EnemyState): void {
   let best: Target | null = null;
   let bestScore = -Infinity;
   for (const t of targets) {
-    const w = categoryWeight(state, t.type, isSpitter, hasAggro && t.type === 'attackMech');
+    const w = categoryWeight(state, t.type, isSpitter, hasAggro && t.type === 'attackMech') * (t.weightMult ?? 1);
     const d = Math.hypot(t.x - e.pos.x, t.z - e.pos.z);
-    const score = w * 1000 - d; // category dominates; distance breaks ties within category
+    const score = w * 100 - d * 2; // category leads; ~50m of distance ≈ one weight point
     if (score > bestScore) { bestScore = score; best = t; }
   }
   if (best) e.goal = { type: best.type, targetId: best.id };
@@ -133,7 +133,8 @@ function attackTarget(state: GameState, e: EnemyState, dist: number, events: Sim
 
   if (e.kind === 'spitter') {
     const sp = DATA.enemies.spitter;
-    if (dist < sp.preferredRangeMinM - 5 || dist > sp.preferredRangeMaxM + 5) return;
+    if (dist > sp.preferredRangeMaxM + 5) return;
+    if (g.type !== 'crops' && dist < sp.preferredRangeMinM - 5) return; // crops can't chase you off
     const pos = goalPos(state, e);
     if (!pos) return;
     e.attackCd = sp.attackRateS;
@@ -274,8 +275,7 @@ export function enemySystem(state: GameState, dt: number, events: SimEvent[]): v
     let stopAt = 1.2;
     if (e.kind === 'spitter') {
       const sp = DATA.enemies.spitter;
-      const mid = (sp.preferredRangeMinM + sp.preferredRangeMaxM) / 2;
-      stopAt = e.goal!.type === 'crops' ? 2 : mid;
+      stopAt = (sp.preferredRangeMinM + sp.preferredRangeMaxM) / 2; // artillery keeps its band for every target
     }
 
     let speed = e.crawling ? def.crawlSpeed : def.speed;

@@ -1,7 +1,12 @@
-// Minimal P2 HUD (clock/credits/heat/mode). Full §14 pilot HUD lands in P7.
-import type { GameState } from '../sim/state';
+// Pilot HUD (§14): reticle + per-weapon ammo, heat bar, part-damage paper-doll, clock.
+import type { GameState, MechPartId } from '../sim/state';
 import { DATA } from '../core/data';
 import { nightLengthS } from '../sim/time';
+
+const PART_LABELS: [MechPartId, string][] = [
+  ['lArm', 'L ARM'], ['cab', 'CAB'], ['rArm', 'R ARM'],
+  ['lLeg', 'L LEG'], ['rLeg', 'R LEG'],
+];
 
 export class Hud {
   private root: HTMLDivElement;
@@ -10,6 +15,12 @@ export class Hud {
   private heatFill: HTMLDivElement;
   private msg: HTMLDivElement;
   private msgT = 0;
+  private reticle: HTMLDivElement;
+  private ammo: HTMLDivElement;
+  private doll: HTMLDivElement;
+  private dollCells = new Map<MechPartId, HTMLDivElement>();
+  private radio: HTMLDivElement;
+  private radioT = 0;
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -23,8 +34,31 @@ export class Hud {
     this.heat.appendChild(this.heatFill);
     this.msg = document.createElement('div');
     this.msg.style.cssText = 'position:absolute;bottom:15%;left:50%;transform:translateX(-50%);font-size:15px;color:#cfe3b8;background:rgba(10,14,18,.6);padding:4px 12px;border-radius:4px;display:none;';
-    this.root.append(this.clock, this.heat, this.msg);
+    this.reticle = document.createElement('div');
+    this.reticle.style.cssText = 'position:absolute;top:50%;left:50%;width:6px;height:6px;margin:-3px;border:1.5px solid #e8e2d0;border-radius:50%;opacity:.9;';
+    this.ammo = document.createElement('div');
+    this.ammo.style.cssText = 'position:absolute;bottom:44px;left:50%;transform:translateX(-50%);font-size:12px;letter-spacing:1px;background:rgba(10,14,18,.5);padding:3px 10px;border-radius:3px;white-space:pre;';
+    this.doll = document.createElement('div');
+    this.doll.style.cssText = 'position:absolute;bottom:24px;left:24px;display:grid;grid-template-columns:repeat(3,54px);gap:3px;font-size:10px;text-align:center;';
+    for (const [part, label] of PART_LABELS) {
+      const cell = document.createElement('div');
+      cell.textContent = label;
+      cell.style.cssText = 'padding:5px 2px;border:1px solid #444;border-radius:3px;background:rgba(30,60,30,.7);';
+      if (part === 'lLeg') cell.style.gridColumn = '1';
+      if (part === 'rLeg') cell.style.gridColumn = '3';
+      this.dollCells.set(part, cell);
+      this.doll.appendChild(cell);
+    }
+    this.radio = document.createElement('div');
+    this.radio.style.cssText = 'position:absolute;top:52px;left:50%;transform:translateX(-50%);font-size:13px;color:#a8d8b8;background:rgba(10,14,18,.65);padding:4px 12px;border-radius:3px;display:none;font-style:italic;';
+    this.root.append(this.clock, this.heat, this.msg, this.reticle, this.ammo, this.doll, this.radio);
     parent.appendChild(this.root);
+  }
+
+  radioSay(text: string, seconds = 5): void {
+    this.radio.textContent = `📻 ${text}`;
+    this.radio.style.display = 'block';
+    this.radioT = seconds;
   }
 
   say(text: string, seconds = 4): void {
@@ -46,10 +80,46 @@ export class Hud {
     this.clock.textContent = `W${ts.week} D${ts.dayOfWeek} · Nights ${ts.nightsSurvived} · ${timer} · ${s.credits} cr · ${s.player.mode.toUpperCase()}`;
     this.heatFill.style.width = `${s.mech.heat}%`;
     this.heatFill.style.background = s.mech.forcedVent ? '#e84c3c' : '#e8a33c';
-    this.heat.style.display = s.player.mode === 'mech' ? 'block' : 'none';
+    const inMech = s.player.mode === 'mech';
+    this.heat.style.display = inMech ? 'block' : 'none';
+    this.doll.style.display = inMech ? 'grid' : 'none';
+
+    // ammo line: L/R/S mags or pilot sidearm
+    if (inMech) {
+      const w = s.mech.weapons;
+      const fmt = (k: string, slot: typeof w.L) =>
+        slot.id === null ? `${k}:—` : slot.reloadT > 0 ? `${k}:RLD` : `${k}:${slot.mag}/${slot.reserve}`;
+      this.ammo.textContent = s.mech.loadout === 'work'
+        ? 'WORK LOADOUT — no weapons (swap at barn)'
+        : `${fmt('L', w.L)}  ${fmt('R', w.R)}  ${fmt('S', w.S)}`;
+    } else {
+      const p = s.pilot.weapon;
+      this.ammo.textContent = `HP:${Math.max(0, Math.ceil(s.pilot.hp))}  SG:${p.mag}/${p.reserve}${p.reloadT > 0 ? ' RLD' : ''}  repair:${s.pilot.repairCharges}`;
+    }
+
+    // paper-doll tint by part hp
+    for (const [part, cell] of this.dollCells) {
+      const p = s.mech.parts[part];
+      const frac = p.hp / p.max;
+      const corroded = s.mech.corrode.some((c) => c.part === part);
+      cell.style.background = p.hp <= 0
+        ? 'rgba(120,20,20,.85)'
+        : frac <= 0.25
+          ? 'rgba(140,80,20,.8)'
+          : frac <= 0.6
+            ? 'rgba(120,110,30,.75)'
+            : 'rgba(30,60,30,.7)';
+      cell.style.borderColor = corroded ? '#4cff3c' : '#444';
+      cell.textContent = p.hp <= 0 ? `✕ ${PART_LABELS.find(([id]) => id === part)![1]}` : PART_LABELS.find(([id]) => id === part)![1];
+    }
+
     if (this.msgT > 0) {
       this.msgT -= dt;
       if (this.msgT <= 0) this.msg.style.display = 'none';
+    }
+    if (this.radioT > 0) {
+      this.radioT -= dt;
+      if (this.radioT <= 0) this.radio.style.display = 'none';
     }
   }
 }
