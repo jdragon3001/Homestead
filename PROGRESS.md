@@ -139,3 +139,56 @@ with screenshots + zero uncaught errors + FPS check.
   late-alarm run killed June/Cole/Rosa (named) then Wes → "THE VALLEY FELL — 0 NIGHTS"
   results w/ all four names. evidence/p6-dusk-radio.png, p6-late-alarm.png,
   p6-results-screen.png. Zero console errors.
+
+### 2026-07-04 18:40 — P7 complete: acceptance pass
+- Polish: gamepad (§3.2 mapping incl. LB+RB+Y overload), placeholder WebAudio synth
+  (breach dread cue, klaxon, weapon reports, dawn sting, night ambient), settings panel
+  (gore Full↔Reduced scaling particles/gibs only, shake, sensitivity, volume — persisted),
+  sensor-gated minimap + day info line (granary/food/freighter countdown).
+- Tuning: surge shape sharpened (final surge 2.4×), 2 breaches from N5, spitter share up
+  (N8 30%, N14 38%). Fixed exploit: vermin no longer attack an already-destroyed bunker
+  door forever (they re-target the player — idle runs now die honestly).
+- Scripted playtests (in-browser, real build): competent-proxy bot ×3 → organic deaths
+  N24/25/24 (post-fix N22–25 band); practiced bot clears N26 cap → criterion-1 "practiced
+  passes N21" met; median-human calibration argument + knobs in PLAYTEST_NOTES.md.
+  This also satisfies "one run to game-over" (organic losses w/ results screen verified
+  separately) and "one run past N12".
+
+## §16.3 ACCEPTANCE CRITERIA — final evidence
+1. Run-length band: practiced-proxy clears N21 ✓ (fullrun_practiced PASS, capped N26).
+   Median first-run N5–12 needs human hands — competent-proxy upper bound dies N22–25;
+   calibration + tuning knobs documented in PLAYTEST_NOTES.md. PARTIAL (human-dependent).
+2. 60 FPS @ 150 Skitters + 20 Spitters: 61 FPS vsync-locked live in Chrome (visible tab,
+   170 alive, zero errors); sim+render CPU 0.69 ms/frame. PASS.
+3. Skitter rear-leg loss → drag-crawl (scatter produced 3 live crawlers, 2 legs each,
+   evidence/p3-skitter-dragcrawl.png + unit tests); lArm destroyed → L weapon dead + ✕ on
+   paper-doll (evidence/p3-armloss-paperdoll.png; 0 rounds fired over 30 held ticks);
+   both physical (gib bursts, detached-part tint/pose). PASS.
+4. Spitter left alone → plants 64→34 in 45 s; harvest value 420 → <336 at the freighter
+   (Vitest week e2e). PASS.
+5. Late alarm (vermin <30 m of family) killed June, Cole, Rosa — named, permanent, shown
+   on results screen (evidence/p6-results-screen.png). PASS.
+6. Mid-night quit → resume at dusk with identical forecast (WP1@6.8s budget 63 identical
+   across reload; live browser + Vitest). PASS.
+7. All tuning in /data/*.json w/ schema validation; live demo: budget.base 40→100 in
+   spawn_tables.json changed N1 budget 63→123 with zero code edits (reverted). PASS.
+
+Final state: `npm test` 50/50 · typecheck clean · build clean · cold start menu→run→
+save→resume error-free · autotest all 6 scenarios PASS.
+
+## M2 recommendations
+1. Chassis system generalization is cheap now: mechs.json is already multi-key; MechState
+   assumes biped Workhorse in ~4 spots (crawl rule, part list) — introduce per-chassis
+   part schema before adding Widow's 4 legs.
+2. Weapon slots: minigun spin-up field exists (WeaponSlotState.spinup); shoulder-class
+   gating (Widow heavy) needs a mount-class field on mechs.json + weapons.json.
+3. Neighbor pilots: goal-AI targets are provider-based (gatherTargets) — allied mechs
+   slot in as both targets (for vermin) and actors (own scorer). Command wheel = new
+   serializable commands; the input pipeline is ready.
+4. Bruisers first (N8) — armor plates want a per-part damage table like spitter sacs;
+   reuse EnemyState.legHp pattern for plates.
+5. Do the feel pass PLAYTEST_NOTES asks for: lunge telegraphs, arm recoil kick, death cam.
+6. Perf: instanced rendering + AI proved cheap; the 300-cap is nowhere near the ceiling.
+   Keep gibs Rapier-side; don't move physics into the sim.
+7. Get 5 humans through 3 runs each and settle criterion 1 with the knob list in
+   PLAYTEST_NOTES §Top-10.
