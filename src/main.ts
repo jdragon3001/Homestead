@@ -8,6 +8,9 @@ import { Hud } from './ui/hud';
 import { DebugConsole } from './ui/debug';
 import { ContextMenu } from './ui/contextMenu';
 import { showRunSetup, showResults, type RunConfig, type ResultsPayload } from './ui/menus';
+import { AudioMan } from './ui/audio';
+import { loadSettings, showSettingsPanel } from './ui/settings';
+import { Minimap } from './ui/minimap';
 import { maybeRunAutotest } from './autotest';
 
 function boot(): void {
@@ -43,6 +46,20 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig): void {
   const gfx = new GameRenderer(app);
   const input = new InputManager(gfx.renderer.domElement);
   const hud = new Hud(app);
+  const minimap = new Minimap(app);
+  const audio = new AudioMan();
+  const settings = loadSettings();
+  const applySettings = () => {
+    gfx.fx.goreScale = settings.gore;
+    gfx.gibs.goreScale = settings.gore;
+    gfx.rig.shakeScale = settings.shake;
+    input.sensitivity = settings.sensitivity;
+    audio.setVolume(settings.volume);
+  };
+  applySettings();
+  showSettingsPanel(app, settings, applySettings);
+  window.addEventListener('pointerdown', () => audio.ensure(), { once: true });
+  window.addEventListener('keydown', () => audio.ensure(), { once: true });
   input.queueCommand({ c: 'setNames', pilot: cfg.pilotName, spouse: cfg.spouseName });
 
   let sprinting = false;
@@ -67,6 +84,7 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig): void {
       aiming = i.aim;
       const events = simulate(state, i);
       gfx.handleEvents(events, state);
+      for (const e of events) audio.handle(e);
       for (const e of events) {
         const ev = e as Record<string, unknown> & { type: string };
         switch (e.type) {
@@ -146,6 +164,8 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig): void {
     render(_alphaS: number) {
       gfx.render(state, sprinting, aiming);
       hud.sync(state, 1 / 60);
+      minimap.sync(state);
+      audio.syncAmbient(state);
       debug.frame();
     },
   };

@@ -64,6 +64,39 @@ export class InputManager {
 
   key(code: string): boolean { return this.keys.has(code); }
 
+  private padAlarmTap = 0;
+  private padAlarmQueued = false;
+
+  /** Gamepad (§3.2): LS move, RS aim, LT/RT arms, RB shoulder, LB aim, A interact, X reload. */
+  private mergeGamepad(i: TickInput): void {
+    const pad = navigator.getGamepads?.()[0];
+    if (!pad) return;
+    const dz = (v: number) => (Math.abs(v) < 0.18 ? 0 : v);
+    i.moveX += dz(pad.axes[0] ?? 0);
+    i.moveZ += -dz(pad.axes[1] ?? 0);
+    this.yaw -= dz(pad.axes[2] ?? 0) * 0.045;
+    this.pitch = Math.max(-1.2, Math.min(0.9, this.pitch + dz(pad.axes[3] ?? 0) * 0.03));
+    const btn = (n: number) => pad.buttons[n]?.pressed ?? false;
+    if (btn(6)) i.fireL = true;              // LT
+    if (btn(7)) i.fireR = true;              // RT
+    if (btn(5)) i.fireS = true;              // RB
+    if (btn(4)) i.aim = true;                // LB hold
+    if (btn(0)) { i.interact = true; i.dismount = true; } // A (hold)
+    if (btn(2)) i.reload = true;             // X
+    if (btn(10)) i.sprint = true;            // LS click
+    if (btn(13)) i.callDrone = true;         // D-pad down
+    if (btn(14)) {                           // D-pad left double-tap = alarm
+      const now = performance.now();
+      if (now - this.padAlarmTap > 80 && now - this.padAlarmTap < 450) this.padAlarmQueued = true;
+      if (now - this.padAlarmTap > 80) this.padAlarmTap = now;
+    }
+    if (btn(4) && btn(5) && btn(3)) i.overloadHeld = true; // LB+RB+Y hold
+    if (this.padAlarmQueued) {
+      i.alarm = true;
+      this.padAlarmQueued = false;
+    }
+  }
+
   /** Called once per sim tick. Applies mouse deltas to yaw/pitch, returns the tick's input. */
   sample(): TickInput {
     this.yaw -= this.dx * this.sensitivity;
@@ -72,23 +105,24 @@ export class InputManager {
     this.dy = 0;
 
     const i: TickInput = emptyInput();
+    this.mergeGamepad(i);
     i.yaw = this.yaw;
     i.pitch = this.pitch;
     if (this.keys.has('KeyW')) i.moveZ += 1;
     if (this.keys.has('KeyS')) i.moveZ -= 1;
     if (this.keys.has('KeyA')) i.moveX -= 1;
     if (this.keys.has('KeyD')) i.moveX += 1;
-    i.sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-    i.fireL = this.mouseButtons.has(0);
-    i.fireR = this.mouseButtons.has(2);
-    i.fireS = this.keys.has('KeyE');
-    i.aim = this.mouseButtons.has(1) || this.keys.has('KeyC');
-    i.reload = this.keys.has('KeyR');
-    i.interact = this.keys.has('KeyG');
-    i.dismount = this.keys.has('KeyG');
-    i.callDrone = this.keys.has('KeyZ');
-    i.overloadHeld = this.keys.has('KeyX');
-    i.vent = this.keys.has('KeyT');
+    i.sprint = i.sprint || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    i.fireL = i.fireL || this.mouseButtons.has(0);
+    i.fireR = i.fireR || this.mouseButtons.has(2);
+    i.fireS = i.fireS || this.keys.has('KeyE');
+    i.aim = i.aim || this.mouseButtons.has(1) || this.keys.has('KeyC');
+    i.reload = i.reload || this.keys.has('KeyR');
+    i.interact = i.interact || this.keys.has('KeyG');
+    i.dismount = i.dismount || this.keys.has('KeyG');
+    i.callDrone = i.callDrone || this.keys.has('KeyZ');
+    i.overloadHeld = i.overloadHeld || this.keys.has('KeyX');
+    i.vent = i.vent || this.keys.has('KeyT');
     if (this.alarmQueued) {
       i.alarm = true;
       this.alarmQueued = false;
