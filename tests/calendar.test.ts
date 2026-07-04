@@ -14,7 +14,7 @@ function runFor(state: ReturnType<typeof newRun>, seconds: number): SimEvent[] {
 
 describe('calendar & phase rolls (day → dusk → night → dawn)', () => {
   it('rolls through dusk, night start, and dawn with correct ordering', () => {
-    const s = newRun('cal-test');
+    const s = newRun('cal-test', { breachBudgetMult: 0 }); // time-only test: no spawns
     const t = DATA.time;
     const events = runFor(s, t.dayLengthS + nightLengthS(1) + 5);
     const types = events.map((e) => e.type);
@@ -51,7 +51,7 @@ describe('calendar & phase rolls (day → dusk → night → dawn)', () => {
     expect(spawnBudget(1, 1)).toBe(Math.round(40 + 22 + 0.9));
     expect(spawnBudget(10, 1)).toBe(40 + 220 + 90);
     expect(spawnBudget(10, 1.25)).toBe(Math.round(350 * 1.25));
-    const s = newRun('cal-week');
+    const s = newRun('cal-week', { breachBudgetMult: 0 });
     for (let d = 0; d < 7; d++) runFor(s, DATA.time.dayLengthS + nightLengthS(d + 1) + 1);
     expect(s.time.week).toBe(2);
     expect(s.time.dayOfWeek).toBe(1);

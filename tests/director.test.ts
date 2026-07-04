@@ -63,6 +63,8 @@ describe('spawn director (§8.3)', () => {
 
   it('dawn cleanup: leftover vermin flee to nodes and stragglers die at sunrise', () => {
     const s = newRun('dir-dawn');
+    s.bunkerDoorHp = 1e9; // keep the horde parked at the door so the idle pilot survives to dawn
+    s.mech.pos = { x: 200, z: -200 };
     skipTo(s, DATA.time.dayLengthS + 1);
     // run most of the night
     const ticks = Math.round((nightLengthS(1) + 2) / TICK_DT);

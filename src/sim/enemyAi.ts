@@ -69,7 +69,7 @@ function gatherTargets(state: GameState, e: EnemyState): Target[] {
     }
   }
   for (const t of state.turrets) if (!t.destroyed) out.push({ type: 'defenses', id: t.id, x: t.x, z: t.z });
-  out.push({ type: 'bunkerDoor', id: -2, x: W.playerFarm.bunkerHatch.x, z: W.playerFarm.bunkerHatch.z });
+  if (state.bunkerDoorHp > 0) out.push({ type: 'bunkerDoor', id: -2, x: W.playerFarm.bunkerHatch.x, z: W.playerFarm.bunkerHatch.z });
   if (!state.mech.destroyed) out.push({ type: 'attackMech', id: -1, x: state.mech.pos.x, z: state.mech.pos.z });
   if (state.player.mode === 'foot' && state.pilot.alive) out.push({ type: 'peopleOutside', id: -3, x: state.pilot.pos.x, z: state.pilot.pos.z });
   return out;
