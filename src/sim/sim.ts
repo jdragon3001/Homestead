@@ -17,6 +17,7 @@ import { farmSystem, growthAtDawn } from './farm';
 import { turretSystem } from './turrets';
 import { freighterArrive, freighterDepart, freighterSell } from './economy';
 import { handleCommand } from './commands';
+import { peopleSystem, soundAlarm, duskCallout, breachCallout, dawnCallout, onPilotKilled } from './people';
 
 export const TICK_DT = 1 / DATA.time.tickHz;
 
@@ -34,15 +35,19 @@ export function simulate(state: GameState, input: TickInput): SimEvent[] {
   if (state.gameOver) return events;
 
   applyCommands(state, input, events);
+  if (input.alarm) soundAlarm(state, events);
   timeSystem(state, TICK_DT, events);
+  // phase-transition hooks run before systems so the director/farm see fresh state
   for (let i = 0; i < events.length; i++) {
     const e = events[i]!;
     if (e.type === 'nightStart') onNightStart(state, events);
     else if (e.type === 'dawn') {
       onDawn(state, events);
       growthAtDawn(state, events);
+      dawnCallout(state, events);
     } else if (e.type === 'dusk') {
       freighterDepart(state, events);
+      duskCallout(state, events);
     } else if (e.type === 'newDay' && (e as { dayOfWeek?: number }).dayOfWeek === DATA.time.freighterDay) {
       freighterArrive(state, events);
     }
@@ -54,6 +59,13 @@ export function simulate(state: GameState, input: TickInput): SimEvent[] {
   turretSystem(state, TICK_DT, events);
   farmSystem(state, TICK_DT, events);
   dawnCleanupSystem(state, TICK_DT, events);
+  peopleSystem(state, TICK_DT, events);
+  // combat-driven hooks
+  for (let i = 0; i < events.length; i++) {
+    const e = events[i]!;
+    if (e.type === 'breachOpen') breachCallout(state, (e as { nodeId?: string }).nodeId ?? '', events);
+    else if (e.type === 'pilotKilled') onPilotKilled(state, events);
+  }
 
   state.tick += 1;
   return events;

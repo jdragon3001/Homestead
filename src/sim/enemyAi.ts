@@ -35,7 +35,8 @@ function categoryWeight(state: GameState, type: Target['type'], isSpitter: boole
     case 'defenses': return GW.defenses;
     case 'bunkerDoor': {
       const anyCattle = state.cattle.some((c) => !c.dead);
-      const anyPeople = state.npcs.some((n) => n.alive && !n.inBunker);
+      const anyPeople = state.npcs.some((n) => n.alive && !n.inBunker)
+        || (state.player.mode === 'foot' && state.pilot.alive); // the on-foot player counts as people outside
       return GW.bunkerDoor * (anyCattle || anyPeople ? 1 : GW.bunkerDoorNoTargetsMult);
     }
     case 'attackMech': return aggro ? GW.aggroBoost : GW.attackMech;

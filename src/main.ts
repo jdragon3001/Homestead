@@ -1,4 +1,5 @@
 import { newRun, simulate } from './sim/sim';
+import type { GameState } from './sim/state';
 import { FixedLoop } from './core/loop';
 import { IdbKV, SaveManager } from './core/save';
 import { GameRenderer } from './render/renderer';
@@ -6,29 +7,53 @@ import { InputManager } from './ui/input';
 import { Hud } from './ui/hud';
 import { DebugConsole } from './ui/debug';
 import { ContextMenu } from './ui/contextMenu';
+import { showRunSetup, showResults, type RunConfig, type ResultsPayload } from './ui/menus';
 import { maybeRunAutotest } from './autotest';
 
 function boot(): void {
   if (maybeRunAutotest()) return;
-
   const app = document.getElementById('app')!;
   const params = new URLSearchParams(location.search);
-  // Seed generation is outside the sim: Math.random is fine HERE only.
-  const seed = params.get('seed') ?? `run-${Math.floor(Math.random() * 1e9).toString(36)}`;
-
-  let state = newRun(seed);
   const saves = new SaveManager(new IdbKV());
+
+  const directSeed = params.get('seed');
+  if (directSeed) {
+    // playtest fast path: skip the menu
+    startGame(app, saves, {
+      seed: directSeed,
+      pilotName: 'Wes',
+      spouseName: 'Rosa',
+      startingCredits: 800,
+      breachBudgetMult: 1,
+      resume: params.get('resume') === '1',
+    });
+    return;
+  }
+  void saves.loadResume().then((s) => {
+    showRunSetup(app, s !== undefined, (cfg) => startGame(app, saves, cfg));
+  });
+}
+
+function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig): void {
+  let state: GameState = newRun(cfg.seed, {
+    startingCredits: cfg.startingCredits,
+    breachBudgetMult: cfg.breachBudgetMult,
+  });
+
   const gfx = new GameRenderer(app);
   const input = new InputManager(gfx.renderer.domElement);
   const hud = new Hud(app);
+  input.queueCommand({ c: 'setNames', pilot: cfg.pilotName, spouse: cfg.spouseName });
 
   let sprinting = false;
   let aiming = false;
   let hitStopUntil = 0;
+  let over = false;
   let forced: { input: Partial<import('./sim/input').TickInput>; ticks: number } | null = null;
 
   const loopHooks = {
     tick() {
+      if (over) return;
       if (performance.now() < hitStopUntil) return; // hit-stop: sim freezes, render breathes
       if (input.consumeShoulderSwap()) gfx.rig.shoulderRight = !gfx.rig.shoulderRight;
       const i = input.sample();
@@ -43,20 +68,25 @@ function boot(): void {
       const events = simulate(state, i);
       gfx.handleEvents(events, state);
       for (const e of events) {
+        const ev = e as Record<string, unknown> & { type: string };
         switch (e.type) {
           case 'dusk':
             hud.say('Dusk. Vermin gathering at the perimeter.');
             void saves.saveDusk(state);
             break;
           case 'nightStart':
-            hud.say(`Night ${(e as { night: number }).night}. Hold the line.`);
+            hud.say(`Night ${ev['night']}. Hold the line.`);
             break;
           case 'dawn':
             hud.say('Dawn. Made it.');
             void saves.saveDawn(state);
+            void saves.saveMeta(state.xpBank);
+            break;
+          case 'radio':
+            hud.radioSay(ev['text'] as string);
             break;
           case 'log':
-            console.log((e as { msg: string }).msg);
+            console.log(ev['msg']);
             break;
           case 'dismount':
             hud.say('On foot. Watch yourself.');
@@ -65,7 +95,7 @@ function boot(): void {
             hud.say('Mounted up.');
             break;
           case 'hitStop':
-            hitStopUntil = performance.now() + (e as unknown as { ms: number }).ms;
+            hitStopUntil = performance.now() + (ev['ms'] as number);
             break;
           case 'droneLanded':
             hud.say('Ammo drop. Grab it.');
@@ -74,13 +104,41 @@ function boot(): void {
             hud.say('Reserves topped off.');
             break;
           case 'eject':
-            hud.say((e as unknown as { survived: boolean }).survived ? 'Ejected. Still breathing.' : 'Ejection failed.');
+            hud.say(ev['survived'] ? 'Ejected. Still breathing.' : 'Ejection failed.');
             break;
           case 'klaxon':
             hud.say('REACTOR OVERLOAD ARMED', 4);
             break;
           case 'gnawAttach':
             hud.say('One’s on the hull — sprint or blast it off.', 2.5);
+            break;
+          case 'alarmOn':
+            hud.say('ALARM. Family heading below.');
+            break;
+          case 'npcKilled':
+            hud.say(`${ev['name']} was killed.`, 6);
+            break;
+          case 'takeoverIncoming':
+            hud.say('…radio static…', 5);
+            break;
+          case 'takeover':
+            hud.say(`You are ${ev['name']} now. On foot. Bunker suite access only.`, 7);
+            break;
+          case 'freighterLanded':
+            hud.say('Freighter is down at the depot (until dusk).');
+            break;
+          case 'weakened':
+            hud.say(`Food came up short. The compound is WEAKENED ×${ev['stacks']}.`, 6);
+            break;
+          case 'cmdFail':
+            hud.say(String(ev['why']), 2.5);
+            break;
+          case 'gameOver':
+            if (!over) {
+              over = true;
+              void saves.saveMeta(state.xpBank);
+              showResults(app, e as unknown as ResultsPayload, () => location.reload());
+            }
             break;
         }
       }
@@ -105,36 +163,32 @@ function boot(): void {
   const menu = new ContextMenu(app, input, () => state);
   setInterval(() => menu.refresh(), 1000);
 
-  // resume support (P7 wires the menu; ?resume=1 for now)
-  if (params.get('resume') === '1') {
+  if (cfg.resume) {
     void saves.loadResume().then((s) => {
       if (s) {
         state = s;
-        hud.say('Resumed from dusk.');
+        hud.say('Resumed from the last dusk. Same forecast, same night.');
       }
     });
   }
 
   loop.start();
-  // debug/playtest handle (read-only by convention; sim writes only via inputs)
   (window as unknown as Record<string, unknown>)['__homestead'] = {
     get state() { return state; },
     input,
     loop,
-    /** Synchronous sim stepping for automated playtests (rAF is dead in hidden tabs). */
     step(nTicks: number) {
       for (let i = 0; i < nTicks; i++) {
-        hitStopUntil = 0; // real-time hit-stop would freeze synchronous stepping
+        hitStopUntil = 0;
         loopHooks.tick();
       }
       loopHooks.render(0);
     },
-    /** Force partial input for the next N ticks (playtest driving). */
     force(partial: Partial<import('./sim/input').TickInput>, ticks: number) {
       forced = { input: partial, ticks };
     },
   };
-  console.log(`HOMESTEAD dev build — seed "${seed}". F8 = debug console.`);
+  console.log(`HOMESTEAD dev build — seed "${cfg.seed}". F8 debug · B context menu · V V alarm.`);
 }
 
 boot();

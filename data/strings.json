@@ -1,0 +1,40 @@
+{
+  "radio": {
+    "duskT1": [
+      "Something's massing out by the {landmark}. Can't say how many.",
+      "Sensor's twitching at the {landmark}. Get decent gear on.",
+      "{landmark}. Again. Put the kettle on."
+    ],
+    "duskT1Multi": [
+      "Two hot spots tonight — {landmarks}. Pick your porch.",
+      "It's the {landmarks} tonight. Don't overcommit."
+    ],
+    "duskT2": [
+      "Counting maybe {count} signatures at the {landmark}. {comp}.",
+      "Call it {count}, give or take. {comp}. Coming in at the {landmark}."
+    ],
+    "duskT2Multi": [
+      "Roughly {count} split across {landmarks}. {comp}.",
+      "{count}-odd contacts, {landmarks}. {comp}. Long night."
+    ],
+    "breachOpen": [
+      "Tear's open at the {landmark}.",
+      "There they come. {landmark}.",
+      "Dome just gave at the {landmark}."
+    ],
+    "compSkitterOnly": ["Skitters, the lot", "All skitters far as I can tell"],
+    "compMixed": ["Skitters mostly, some spitters", "Mixed bag — watch for the green ones"],
+    "alarmOn": ["Kids, bunker. NOW. Walk, June, don't gawk.", "Everyone below. Leave the washing."],
+    "npcSafe": ["{name}'s below.", "{name} made it down."],
+    "npcKilled": ["{name}... {name}'s gone.", "They got {name}. God."],
+    "doorHit": ["They're at the door.", "Door's taking hits. It'll hold. It has to."],
+    "doorLow": ["Door's buckling! Whatever you're doing, do it here!"],
+    "dawn": ["Sun's up. Coffee's on.", "That's dawn. Count the cattle.", "We're still here. Morning."],
+    "takeover": ["Radio check... it's me. I've got the shotgun and I've got the door code. Keep moving."],
+    "cattleLost": ["There goes a head of cattle.", "That was one of ours. Damn it."],
+    "freighter": ["Freighter's down at the depot. Sell before dusk.", "Hub ship's in. Go trade."]
+  },
+  "kidChoreSpeedBonus": 0.075,
+  "takeoverBeatS": 5,
+  "estimateErrorPct": 0.25
+}

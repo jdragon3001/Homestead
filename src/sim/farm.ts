@@ -3,12 +3,13 @@ import { DATA } from '../core/data';
 import type { GameState } from './state';
 import { makePlot } from './state';
 import type { SimEvent } from './events';
+import { kidChoreBonus } from './people';
 
 const eco = DATA.economy;
 
 export function choreSpeedMult(state: GameState): number {
   const weakened = state.weakenedStacks > 0 ? eco.weakenedChoreSpeedMult : 1;
-  return DATA.mechs.workhorse.lifterEfficiency * weakened;
+  return DATA.mechs.workhorse.lifterEfficiency * weakened * kidChoreBonus(state);
 }
 
 function mechAtPlot(state: GameState, plot: { x: number; z: number }): boolean {

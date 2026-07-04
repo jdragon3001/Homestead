@@ -116,3 +116,26 @@ with screenshots + zero uncaught errors + FPS check.
   lifecycle, barn services, cattle lifecycle. Browser: ?autotest=all → PASS smoke/night21/
   week1/night10combat (N10 = 2 breaches, director spent ≥85% budget, zero errors).
   evidence/p5-farm-menu.png. Live FPS 145 with farm render active.
+
+### 2026-07-04 18:02 — P6 complete
+- Spouse suite: dusk radio callouts scale with EFFECTIVE sensor tier (T1 direction-by-
+  landmark only, T2 adds ±25% count estimate + composition; WEAKENED degrades a tier);
+  breach-open + dawn + alarm + casualty lines, dry rural tone from data/strings.json.
+- Alarm (V double-tap): NPCs path to bunker hatch (kids 4 m/s, adults 5); vermin <30m make
+  them valid PEOPLE_OUTSIDE targets; auto-cancel at dawn. Kids as chore helpers (+7.5%/kid).
+- Named permadeath; takeover: pilot death → 5 s static beat → play as spouse ON FOOT
+  (shotgun + repair tool, mech mounting blocked per §16.1); spouse death after = run over.
+- Bunker siege: door 0 HP at night → an occupant dies every 10 s; door repair 2 cr/HP by
+  day. Game over when no playable character remains → results screen (Nights score, kills
+  by type, credits, crops shipped, people lost by NAME, mechs lost, XP banked, personal
+  best in localStorage, one-click restart).
+- Run setup menu: pilot/spouse names, credits knob (400/800/1500), breach pressure knob
+  (±25%), seed field, RESUME (from dusk save).
+- FIX: on-foot player now counts as "people outside" for the bunker-door ×3 rule — without
+  it a dead-farm scenario made vermin ignore the exposed pilot.
+- GATE EVIDENCE: Vitest 50/50 (late alarm kills named NPC → results payload; takeover e2e
+  through the event pipeline w/ spouse-can't-mount check; siege clock kills occupants; T1
+  vs T2 vs WEAKENED radio; eject survival distribution). Browser: cold start menu → run;
+  late-alarm run killed June/Cole/Rosa (named) then Wes → "THE VALLEY FELL — 0 NIGHTS"
+  results w/ all four names. evidence/p6-dusk-radio.png, p6-late-alarm.png,
+  p6-results-screen.png. Zero console errors.

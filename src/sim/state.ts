@@ -208,6 +208,10 @@ export interface GameState {
   director: { spendCredit: number; spent: number; spawned: Record<string, number>; opened: string[] };
   dawnCleanupT: number;
   job: { type: 'plant' | 'harvest'; plotId: number; crop: string | null; t: number; total: number } | null;
+  controlling: 'pilot' | 'spouse';
+  names: { pilot: string; spouse: string };
+  takeoverT: number;
+  siegeT: number;
   ownedWeapons: string[];
   pendingOrders: string[]; // delivered next freighter (§10 "delayed gratification is sacred")
   freighterPresent: boolean;
@@ -337,6 +341,10 @@ export function createRun(seed: string, knobs: Knobs, rng: RngState, startCredit
     director: { spendCredit: 0, spent: 0, spawned: {}, opened: [] },
     dawnCleanupT: 0,
     job: null,
+    controlling: 'pilot',
+    names: { pilot: 'Wes', spouse: 'Rosa' },
+    takeoverT: 0,
+    siegeT: 0,
     ownedWeapons: ['autocannon'],
     pendingOrders: [],
     freighterPresent: false,

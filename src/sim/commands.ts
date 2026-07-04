@@ -174,6 +174,27 @@ export function handleCommand(state: GameState, cmd: SimCommand, events: SimEven
       events.push({ type: 'cattleSold', id });
       return true;
     }
+    case 'repairDoor': {
+      if (state.time.phase !== 'day') return fail(events, 'repair the door by day'), true;
+      const missing = eco.bunkerDoorHp - state.bunkerDoorHp;
+      if (missing <= 0) return fail(events, 'door is fine'), true;
+      const afford = Math.min(missing, Math.floor(state.credits / eco.bunkerDoorRepairCrPerHp));
+      if (afford <= 0) return fail(events, 'not enough credits'), true;
+      state.credits -= afford * eco.bunkerDoorRepairCrPerHp;
+      state.bunkerDoorHp += afford;
+      events.push({ type: 'doorRepaired', hp: state.bunkerDoorHp });
+      return true;
+    }
+    case 'setNames': {
+      const { pilot, spouse } = cmd as unknown as { pilot?: string; spouse?: string };
+      if (pilot) state.names.pilot = pilot.slice(0, 16);
+      if (spouse) {
+        state.names.spouse = spouse.slice(0, 16);
+        const sp = state.npcs.find((n) => n.role === 'spouse');
+        if (sp) sp.name = state.names.spouse;
+      }
+      return true;
+    }
     case 'slaughter': {
       const { id } = cmd as unknown as { id: number };
       const c = state.cattle.find((c) => c.id === id && !c.dead);

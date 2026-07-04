@@ -123,8 +123,8 @@ function footSystem(s: GameState, input: TickInput, dt: number, events: SimEvent
     p.pos.z += (nz * cos - nx * sin) * speed * dt;
     clampToDome(p.pos);
   }
-  // mount: interact near own mech
-  if (input.interact && !s.mech.destroyed) {
+  // mount: interact near own mech (spouse cannot pilot in M1 — §16.1 takeover is on-foot only)
+  if (input.interact && !s.mech.destroyed && s.controlling === 'pilot') {
     const d = Math.hypot(p.pos.x - s.mech.pos.x, p.pos.z - s.mech.pos.z);
     if (d < DATA.mechs.workhorse.radiusM + 2) {
       s.player.mode = 'mech';
