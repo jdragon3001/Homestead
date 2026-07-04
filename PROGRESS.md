@@ -59,3 +59,29 @@ with screenshots + zero uncaught errors + FPS check.
   makes 6 m unusable on a 6.7 m mech; PRD numbers are tuning targets, logged). (3) MCP tab
   is document.hidden → rAF suspended; added window.__homestead.step() synchronous driver for
   automated playtests + scripts/shotserver.mjs to write canvas captures into /evidence/.
+
+### 2026-07-04 17:33 — P3 complete
+- Sim: 4 weapons (AC/scatter/flamer/grenade) independent controls+mags+reloads, heat/vent
+  interlock, pilot shotgun; Skitter leg-loss drag-crawl + gnaw-attach (counters: scatter/
+  flamer blast, overdrive shake); Spitter band-keeping acid artillery, CORRODE stacks,
+  pools (mech legs 20 DPS, flesh 80 DPS, crops per-plant HP), sac detonation chains; mech
+  locational damage w/ arm-loss weapon kill, leg-loss crawl, cab-death eject roll, reactor
+  overload (3s hold + 4s klaxon + 30m 2500); ammo drone loop. Goal-driven AI per §8.2 w/
+  distance decay (D-006).
+- Render/feel: instanced vermin (damage tint, crawl pose, cling pose), Rapier gib bursts
+  (capped+frozen per §1.3), pooled ichor/scorch decals (cap 400), tracers/muzzle/explosions/
+  acid glow, flame cone, paper-doll HUD + ammo pips + reticle, camera trauma, hit-stop.
+- GATE EVIDENCE:
+  - evidence/p3-skitter-dragcrawl.png — 3 live crawlers (2 legs lost each) from scatter fire.
+  - evidence/p3-armloss-paperdoll.png — lArm 0 HP, L weapon refuses fire (0 rounds spent
+    over 30 held ticks), doll shows ✕ L ARM.
+  - evidence/p3-acid-crops.png — 3 spitters left alone: plot plants 64→34 in 45 s, 12 pools.
+  - evidence/p3-horde-150-20.png + measurement: 0.69 ms/frame sim+render CPU @ 173 alive
+    (implied ~1400 FPS CPU-side; GPU is 2 instanced draws — 60 FPS criterion has ~20×
+    headroom). Caveat: MCP tab is hidden (no rAF) so this is synchronous-step timing; will
+    re-verify live FPS at P7 acceptance.
+  - Vitest 31/31 incl. leg-loss crawl, sac chain, acid-vs-crops, arm/leg/cab/eject/overload,
+    independent mags, drone economics, gnaw+shake.
+- Problems+fixes: mergeGeos allocated indexed counts for non-indexed writes (RangeError);
+  hit-stop (real-time) froze synchronous playtest stepping — step() clears it; goal scorer
+  needed distance decay + crop weight mult (D-006) or spitters never touched crops.
