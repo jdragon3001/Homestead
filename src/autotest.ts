@@ -4,6 +4,7 @@ import { newRun, simulate, TICK_DT } from './sim/sim';
 import { emptyInput } from './sim/input';
 import { hashState } from './core/hash';
 import { DATA } from './core/data';
+import { rollNightPlan, spawnBudget, nightLengthS } from './sim/time';
 
 type Scenario = () => string[]; // returns failure messages; empty = pass
 
@@ -25,6 +26,35 @@ const scenarios: Record<string, Scenario> = {
     const c = newRun('autotest-smoke-2');
     runTicks(c, DATA.time.dayLengthS + 481);
     if (c.time.phase !== 'day' || c.time.nightsSurvived !== 1) fails.push(`calendar: expected day after N1, got ${c.time.phase} nights=${c.time.nightsSurvived}`);
+    return fails;
+  },
+  night21() {
+    const fails: string[] = [];
+    const s = newRun('autotest-n21');
+    // plan check for all 21 nights
+    for (let n = 1; n <= 21; n++) {
+      const plan = rollNightPlan(s, n);
+      const expected = Math.round(40 + 22 * n + 0.9 * n * n);
+      console.log(`[autotest] N${n} plan: budget=${plan.budget} breaches=${plan.breaches.map((b) => b.nodeId).join('+')} comp=${JSON.stringify(plan.composition)}`);
+      if (plan.budget !== expected) fails.push(`N${n}: budget ${plan.budget} ≠ B(N)=${expected}`);
+      if (n >= 10 && n <= 15 && plan.breaches.length !== 2) fails.push(`N${n}: expected exactly 2 breaches, got ${plan.breaches.length}`);
+      if (n <= 4 && plan.breaches.length !== 1) fails.push(`N${n}: expected 1 breach, got ${plan.breaches.length}`);
+    }
+    // live spend for night 1
+    const live = newRun('autotest-n21-live');
+    {
+      const i = emptyInput();
+      i.commands.push({ c: 'debugTimeSkip', seconds: DATA.time.dayLengthS + 1 });
+      simulate(live, i);
+    }
+    const budget = live.nightPlan!.budget;
+    const ticks = Math.round((nightLengthS(1) + 2) / TICK_DT);
+    for (let t = 0; t < ticks; t++) {
+      simulate(live, emptyInput());
+      if (t % 600 === 0) live.enemies = [];
+    }
+    if (live.director.spent < budget * 0.9) fails.push(`live N1 spent ${live.director.spent} < 90% of ${budget}`);
+    if (spawnBudget(10, 1) !== 350) fails.push('B(10) sanity failed');
     return fails;
   },
 };

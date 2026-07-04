@@ -12,6 +12,7 @@ import { timeSystem } from './time';
 import { mechSystem } from './mech';
 import { combatSystem } from './combat';
 import { enemySystem, spawnEnemy } from './enemyAi';
+import { directorSystem, dawnCleanupSystem, onNightStart, onDawn } from './director';
 
 export const TICK_DT = 1 / DATA.time.tickHz;
 
@@ -30,9 +31,15 @@ export function simulate(state: GameState, input: TickInput): SimEvent[] {
 
   applyCommands(state, input, events);
   timeSystem(state, TICK_DT, events);
+  for (const e of events) {
+    if (e.type === 'nightStart') onNightStart(state, events);
+    else if (e.type === 'dawn') onDawn(state, events);
+  }
   mechSystem(state, input, TICK_DT, events);
   combatSystem(state, input, TICK_DT, events);
+  directorSystem(state, TICK_DT, events);
   enemySystem(state, TICK_DT, events);
+  dawnCleanupSystem(state, TICK_DT, events);
 
   state.tick += 1;
   return events;

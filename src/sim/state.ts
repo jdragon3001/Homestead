@@ -202,6 +202,8 @@ export interface GameState {
   weakenedStacks: number;
   sensorTier: number;
   bunkerDoorHp: number;
+  director: { spendCredit: number; spent: number; spawned: Record<string, number>; opened: string[] };
+  dawnCleanupT: number;
 }
 
 export function weaponSlot(id: WeaponId | null, reserveMult = 1): WeaponSlotState {
@@ -318,6 +320,8 @@ export function createRun(seed: string, knobs: Knobs, rng: RngState, startCredit
     weakenedStacks: 0,
     sensorTier: 1,
     bunkerDoorHp: DATA.economy.bunkerDoorHp,
+    director: { spendCredit: 0, spent: 0, spawned: {}, opened: [] },
+    dawnCleanupT: 0,
     nextId,
   };
 }

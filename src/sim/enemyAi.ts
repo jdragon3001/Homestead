@@ -241,6 +241,7 @@ export function enemySystem(state: GameState, dt: number, events: SimEvent[]): v
       continue;
     }
     keep.push(e);
+    if (e.fleeing) continue; // dawn cleanup drives fleeing movement
     const def = DATA.enemies[e.kind as keyof typeof DATA.enemies];
     e.attackCd = Math.max(0, e.attackCd - dt);
     e.reevalT -= dt;

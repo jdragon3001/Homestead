@@ -85,3 +85,15 @@ with screenshots + zero uncaught errors + FPS check.
 - Problems+fixes: mergeGeos allocated indexed counts for non-indexed writes (RangeError);
   hit-stop (real-time) froze synchronous playtest stepping — step() clears it; goal scorer
   needed distance decay + crop weight mult (D-006) or spitters never touched crops.
+
+### 2026-07-04 17:40 — P4 complete
+- Director: continuous drip B(N)/nightLen shaped by surge table (normalized so integral ≈
+  budget), spends through open breach nodes w/ ±20s stagger, defers at 300 cap, logs plan
+  at dusk + spend summary at dawn. Dawn cleanup: flee-to-node despawn + sunrise straggler
+  kill. Breach visuals: red pulsing telegraph at dusk (T1+), bright glow while open.
+- GATE EVIDENCE: ?autotest=all → "PASS night21": N1–21 budgets exactly B(N)=40+22N+0.9N²
+  (63, 88, ..., 350@N10, 899@N21), breach counts in-band (1 for N1–4, exactly 2 for N10–15,
+  3 at N21), composition shifts N4/N8/N14, live N1 spend ≥90% budget. Console log captured
+  in journal (see autotest output). evidence/p4-dusk-telegraph.png, p4-breach-open.png.
+  Live check: N1 t=151s → 7 skitters spawned / 14 pts spent (matches drip curve; early-night
+  0.7× surge means the first minute of N1 is intentionally quiet). Vitest 36/36.

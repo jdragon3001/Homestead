@@ -114,6 +114,25 @@ export class GameRenderer {
     domeMat.uniforms['uTime']!.value = performance.now() / 1000;
     domeMat.uniforms['uNight']!.value = this.sky.nightAmount;
 
+    // breach node telegraphs: red cloud at dusk (planned, sensors ≥T1), bright while open
+    const planned = new Set(state.nightPlan?.breaches.map((b) => b.nodeId) ?? []);
+    const opened = new Set(state.director.opened);
+    const isNight = state.time.phase === 'night';
+    for (const node of DATA.world.breachNodes) {
+      const cluster = this.world.getObjectByName(`breach-${node.id}`);
+      const glow = cluster?.getObjectByName('glow') as THREE.Mesh | undefined;
+      if (!glow) continue;
+      if (isNight && opened.has(node.id)) {
+        glow.visible = true;
+        glow.scale.setScalar(2.2 + Math.sin(performance.now() / 120) * 0.4);
+      } else if (!isNight && planned.has(node.id) && state.sensorTier >= 1) {
+        glow.visible = true;
+        glow.scale.setScalar(1 + Math.sin(performance.now() / 300) * 0.3);
+      } else {
+        glow.visible = false;
+      }
+    }
+
     this.mechView.sync(state, this.walkPhase);
     this.pilotView.sync(state, this.walkPhase);
     this.enemyView.sync(state, performance.now() / 1000);
