@@ -9,6 +9,8 @@ import type { TickInput } from './input';
 import type { SimEvent } from './events';
 import { timeSystem } from './time';
 import { mechSystem } from './mech';
+import { combatSystem } from './combat';
+import { enemySystem, spawnEnemy } from './enemyAi';
 
 export const TICK_DT = 1 / DATA.time.tickHz;
 
@@ -28,6 +30,8 @@ export function simulate(state: GameState, input: TickInput): SimEvent[] {
   applyCommands(state, input, events);
   timeSystem(state, TICK_DT, events);
   mechSystem(state, input, TICK_DT, events);
+  combatSystem(state, input, TICK_DT, events);
+  enemySystem(state, TICK_DT, events);
 
   state.tick += 1;
   return events;
@@ -36,6 +40,16 @@ export function simulate(state: GameState, input: TickInput): SimEvent[] {
 function applyCommands(state: GameState, input: TickInput, events: SimEvent[]): void {
   for (const cmd of input.commands) {
     switch (cmd.c) {
+      case 'debugSpawn': {
+        const c = cmd as { enemy: string; count: number; x: number; z: number };
+        for (let i = 0; i < c.count; i++) {
+          const ring = 2 + Math.floor(i / 10) * 3;
+          const a = (i % 10) * 0.628;
+          spawnEnemy(state, c.enemy, c.x + Math.sin(a) * ring, c.z + Math.cos(a) * ring);
+        }
+        events.push({ type: 'log', msg: `[debug] spawned ${c.count} ${c.enemy}` });
+        break;
+      }
       case 'debugCredits':
         state.credits += (cmd as { amount: number }).amount;
         events.push({ type: 'log', msg: `[debug] credits ${state.credits}` });

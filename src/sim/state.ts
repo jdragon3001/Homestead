@@ -57,6 +57,7 @@ export interface MechState {
   weapons: { L: WeaponSlotState; R: WeaponSlotState; S: WeaponSlotState };
   loadout: LoadoutMode;
   loadoutSwapT: number; // >0 while swapping at barn
+  overdriving: boolean;
   destroyed: boolean;
   overloadT: number;   // klaxon countdown once triggered; 0 = idle
   corrode: { part: MechPartId; t: number }[]; // CORRODE stacks (P3)
@@ -77,6 +78,98 @@ export interface PlayerState {
   mounting: boolean;
 }
 
+export type GoalType = 'cattle' | 'peopleOutside' | 'crops' | 'defenses' | 'bunkerDoor' | 'attackMech';
+
+export interface EnemyState {
+  id: number;
+  kind: string; // EnemyId
+  pos: Vec2;
+  yaw: number;
+  hp: number;
+  legHp: number[];
+  legsLost: number;
+  crawling: boolean;
+  sacHp: number;      // spitter only; 0 after detonation, -1 = n/a
+  attackCd: number;
+  burnT: number;      // flamer afterburn seconds remaining
+  goal: { type: GoalType; targetId: number } | null; // targetId -1 = the mech/door
+  reevalT: number;
+  attached: boolean;  // skitter gnawing on the mech
+  attachedPart: MechPartId | null;
+  feedT: number;      // stationary feeding (cattle corpse, P5)
+  fleeing: boolean;   // dawn cleanup (P4)
+  dead: boolean;
+  corpseT: number;    // seconds until corpse despawn once dead
+}
+
+export interface Projectile {
+  id: number;
+  weapon: string;    // WeaponId or 'spitter_glob'
+  x: number; y: number; z: number;
+  vx: number; vy: number; vz: number;
+  ttl: number;
+  damage: number;
+  fromEnemy: boolean;
+  arm: 'L' | 'R' | 'S' | null;
+}
+
+export interface AcidPool { id: number; x: number; z: number; t: number }
+
+export interface AmmoDrone { arriveT: number; crateX: number; crateZ: number; crateT: number; landed: boolean }
+
+export interface Plant { ox: number; oz: number; hp: number; alive: boolean }
+
+export interface FarmPlot {
+  id: number;
+  x: number; z: number; // corner origin
+  crop: string | null;  // CropId
+  stage: 'empty' | 'planted' | 'mature' | 'harvested';
+  nightsGrown: number;
+  plants: Plant[];
+  watered: boolean;
+}
+
+export interface Sprinkler { id: number; x: number; z: number; hp: number; destroyed: boolean }
+
+export interface CattleState {
+  id: number;
+  pos: Vec2;
+  hp: number;
+  ageWeeks: number;
+  dead: boolean;
+  corpseT: number; // feeding window after death
+  fleeing: boolean;
+}
+
+export interface TurretState {
+  id: number;
+  kind: string;
+  x: number; z: number;
+  hp: number;
+  destroyed: boolean; // wreck: repairable at 50% price
+  revealed: boolean;  // hay-bale disguise dropped
+  cooldownT: number;
+}
+
+export interface NpcState {
+  id: number;
+  name: string;
+  role: 'spouse' | 'kid';
+  pos: Vec2;
+  hp: number;
+  alive: boolean;
+  inBunker: boolean;
+  task: string; // day chore label
+}
+
+export interface RunStats {
+  kills: Record<string, number>;
+  creditsEarned: number;
+  cropsShipped: number;
+  peopleLost: string[];
+  mechsLost: number;
+}
+
 export interface GameState {
   version: number;
   seed: string;
@@ -92,6 +185,23 @@ export interface GameState {
   player: PlayerState;
   mech: MechState;
   pilot: PilotState;
+  nextId: number;
+  enemies: EnemyState[];
+  projectiles: Projectile[];
+  acidPools: AcidPool[];
+  drone: AmmoDrone | null;
+  overloadHoldS: number;
+  stats: RunStats;
+  plots: FarmPlot[];
+  sprinklers: Sprinkler[];
+  cattle: CattleState[];
+  turrets: TurretState[];
+  npcs: NpcState[];
+  granary: Record<string, number>; // cropId → plots-worth of sale value pending
+  meatFood: number;
+  weakenedStacks: number;
+  sensorTier: number;
+  bunkerDoorHp: number;
 }
 
 export function weaponSlot(id: WeaponId | null, reserveMult = 1): WeaponSlotState {
@@ -122,14 +232,34 @@ export function createMech(pos: Vec2): MechState {
     },
     loadout: 'work',
     loadoutSwapT: 0,
+    overdriving: false,
     destroyed: false,
     overloadT: 0,
     corrode: [],
   };
 }
 
+export function makePlot(id: number, x: number, z: number, crop: string | null): FarmPlot {
+  const eco = DATA.economy;
+  const n = eco.plantsPerPlotSide;
+  const spacing = eco.plotSizeM / n;
+  const plants: Plant[] = [];
+  if (crop !== null) {
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < n; j++) {
+        plants.push({ ox: (i + 0.5) * spacing, oz: (j + 0.5) * spacing, hp: eco.plantHp, alive: true });
+      }
+    }
+  }
+  return { id, x, z, crop, stage: crop ? 'planted' : 'empty', nightsGrown: 0, plants, watered: true };
+}
+
 export function createRun(seed: string, knobs: Knobs, rng: RngState, startCredits: number): GameState {
   const barn = DATA.world.playerFarm.barn;
+  const pf = DATA.world.playerFarm;
+  const f0 = pf.fieldOrigins[0]!;
+  const f1 = pf.fieldOrigins[1]!;
+  let nextId = 1;
   return {
     version: 1,
     seed,
@@ -160,5 +290,58 @@ export function createRun(seed: string, knobs: Knobs, rng: RngState, startCredit
       repairCharges: DATA.economy.repairCharges,
       alive: true,
     },
+    enemies: [],
+    projectiles: [],
+    acidPools: [],
+    drone: null,
+    overloadHoldS: 0,
+    stats: { kills: {}, creditsEarned: 0, cropsShipped: 0, peopleLost: [], mechsLost: 0 },
+    // §11.2 start state: 2 plots (1 pre-planted Dome Wheat), 2 sprinklers, 3 cattle, T1, no turrets
+    plots: [makePlot(nextId++, f0.x, f0.z, 'dome_wheat'), makePlot(nextId++, f1.x, f1.z, null)],
+    sprinklers: [
+      { id: nextId++, x: f0.x + 15, z: f0.z + 15, hp: DATA.economy.sprinklerHp, destroyed: false },
+      { id: nextId++, x: f1.x + 15, z: f1.z + 15, hp: DATA.economy.sprinklerHp, destroyed: false },
+    ],
+    cattle: Array.from({ length: 3 }, () => ({
+      id: nextId++,
+      pos: { x: pf.paddock.x + (nextId % 3) * 6 - 6, z: pf.paddock.z + (nextId % 2) * 5 },
+      hp: DATA.economy.cattleHp,
+      ageWeeks: 3, // start mature
+      dead: false,
+      corpseT: 0,
+      fleeing: false,
+    })),
+    turrets: [],
+    npcs: [],
+    granary: {},
+    meatFood: 0,
+    weakenedStacks: 0,
+    sensorTier: 1,
+    bunkerDoorHp: DATA.economy.bunkerDoorHp,
+    nextId,
+  };
+}
+
+export function createEnemy(id: number, kind: string, x: number, z: number, def: { hp: number; legs: number; legHp: number; sacHp?: number }): EnemyState {
+  return {
+    id,
+    kind,
+    pos: { x, z },
+    yaw: 0,
+    hp: def.hp,
+    legHp: Array.from({ length: def.legs }, () => def.legHp),
+    legsLost: 0,
+    crawling: false,
+    sacHp: def.sacHp ?? -1,
+    attackCd: 0,
+    burnT: 0,
+    goal: null,
+    reevalT: 0,
+    attached: false,
+    attachedPart: null,
+    feedT: 0,
+    fleeing: false,
+    dead: false,
+    corpseT: 0,
   };
 }

@@ -9,6 +9,7 @@ import economyJson from '../../data/economy.json';
 import spawnJson from '../../data/spawn_tables.json';
 import turretsJson from '../../data/turrets.json';
 import worldJson from '../../data/world.json';
+import vfxJson from '../../data/vfx.json';
 
 type FieldSpec = Record<string, 'number' | 'string' | 'boolean' | 'object' | 'array'>;
 
@@ -74,6 +75,7 @@ export function validateAll(): void {
     farms: 'object', playerFarm: 'object', breachNodes: 'array', goalWeights: 'object', camera: 'object',
   }, 'world');
   if (worldJson.breachNodes.length !== 6) throw new SchemaError('world.breachNodes: exactly 6 required');
+  check(vfxJson, { gibCap: 'number', gibFreezeS: 'number', decalCap: 'number', goreSliderDefault: 'number' }, 'vfx');
 }
 
 validateAll();
@@ -88,6 +90,7 @@ export const DATA = {
   spawn: spawnJson,
   turrets: turretsJson,
   world: worldJson,
+  vfx: vfxJson,
 } as const;
 
 export type MechDef = (typeof mechsJson)['workhorse'];

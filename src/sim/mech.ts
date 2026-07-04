@@ -42,8 +42,10 @@ export function mechSystem(s: GameState, input: TickInput, dt: number, events: S
     // --- steering: mech faces aim yaw; move vector is camera-relative
     m.yaw = input.yaw;
     const mag = Math.hypot(input.moveX, input.moveZ);
+    m.overdriving = false;
     if (mag > 0.01 && m.loadoutSwapT <= 0) {
       const overdrive = input.sprint && canOverdrive;
+      m.overdriving = overdrive;
       if (overdrive) {
         m.heat = Math.min(def.heatMax, m.heat + def.heatPerOverdriveS * dt);
         if (m.heat >= def.heatMax) {

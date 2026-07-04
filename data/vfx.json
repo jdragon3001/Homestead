@@ -1,0 +1,16 @@
+{
+  "gibCap": 150,
+  "gibFreezeS": 2,
+  "gibDespawnS": 12,
+  "decalCap": 400,
+  "gibsPerLegLoss": 2,
+  "gibsPerDeath": 5,
+  "traumaPerShotMult": 0.06,
+  "traumaPerHitTaken": 0.25,
+  "traumaPerExplosion": 0.5,
+  "hitStopScaleMs": 1.0,
+  "muzzleFlashS": 0.05,
+  "tracerS": 0.08,
+  "ichorPerHit": 1,
+  "goreSliderDefault": 1.0
+}
