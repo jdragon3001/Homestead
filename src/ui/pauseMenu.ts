@@ -10,7 +10,7 @@ export class PauseMenu {
   constructor(
     parent: HTMLElement,
     private getState: () => GameState,
-    hooks: { onSettings(): void; onHelp(): void },
+    hooks: { onSettings(): void; onHelp(): void; onGuide?(): void },
   ) {
     this.root = document.createElement('div');
     this.root.style.cssText = 'position:absolute;inset:0;background:rgba(4,6,4,.72);display:none;z-index:54;pointer-events:auto;font-family:ui-monospace,monospace;';
@@ -33,6 +33,7 @@ export class PauseMenu {
       return b;
     };
     btn('RESUME', () => this.toggle(false));
+    btn('HOW TO PLAY', () => { this.toggle(false); hooks.onGuide?.(); });
     btn('CONTROLS', () => { hooks.onHelp(); });
     btn('SETTINGS', () => { hooks.onSettings(); });
     btn('QUIT TO MENU', () => {

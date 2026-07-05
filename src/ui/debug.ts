@@ -2,6 +2,7 @@
 import type { InputManager } from './input';
 import type { FixedLoop } from '../core/loop';
 import type { GameState } from '../sim/state';
+import { nightLengthS } from '../sim/time';
 
 export class DebugConsole {
   private panel: HTMLDivElement;
@@ -43,12 +44,18 @@ export class DebugConsole {
       const s = getState();
       if (s.time.phase === 'day') input.queueCommand({ c: 'debugTimeSkip', seconds: 600 - s.time.tInPhaseS + 0.5 });
     });
+    btn('to dawn', () => {
+      const s = getState();
+      if (s.time.phase === 'night') {
+        input.queueCommand({ c: 'debugTimeSkip', seconds: nightLengthS(s.time.nightIndex) - s.time.tInPhaseS + 0.5 });
+      }
+    });
     line('speed');
     for (const x of [1, 4, 16, 60]) btn(`×${x}`, () => { loop.timeScale = x; });
     line('cheats');
     btn('+1000 cr', () => input.queueCommand({ c: 'debugCredits', amount: 1000 }));
     line('spawn at reticle-ish (30m ahead)');
-    for (const [label, enemy, count] of [['skitter ×10', 'skitter', 10], ['skitter ×150', 'skitter', 150], ['spitter ×5', 'spitter', 5], ['spitter ×20', 'spitter', 20]] as const) {
+    for (const [label, enemy, count] of [['skitter ×10', 'skitter', 10], ['skitter ×150', 'skitter', 150], ['spitter ×5', 'spitter', 5], ['bruiser ×3', 'bruiser', 3], ['shrieker ×3', 'shrieker', 3], ['burrower ×2', 'burrower', 2], ['broodmother', 'broodmother', 1], ['BIG ONE', 'big_one', 1]] as const) {
       btn(label, () => {
         const s = getState();
         const p = s.player.mode === 'mech' ? s.mech.pos : s.pilot.pos;

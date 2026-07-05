@@ -14,6 +14,7 @@ import { Minimap } from './ui/minimap';
 import { CommandWheel } from './ui/commandWheel';
 import { Suite } from './ui/suite';
 import { PauseMenu } from './ui/pauseMenu';
+import { Tutorial } from './ui/tutorial';
 import { MapOverlay } from './ui/tacmap';
 import { maybeRunAutotest } from './autotest';
 
@@ -107,8 +108,11 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
   const pauseMenu = new PauseMenu(app, () => state, {
     onSettings: () => { if (!settingsPanel.isOpen()) settingsPanel.toggle(); },
     onHelp: () => hud.toggleHint(),
+    onGuide: () => tutorial.start(),
   });
   const tacmap = new MapOverlay(app, () => state);
+  const tutorial = new Tutorial(app);
+  if (!cfg.resume && !Tutorial.seen()) setTimeout(() => tutorial.start(), 900);
   window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyP') {
       if (state.time.phase !== 'day') { hud.say('No pausing at night. Hold the line.', 2.5); return; }
@@ -118,7 +122,7 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
     if (e.code === 'KeyH' && !e.repeat) hud.toggleHint();
     if (e.code === 'KeyM' && !e.repeat) tacmap.toggle();
   });
-  const otherUiOpen = () => suite.open || menu.visible || wheel.visible || settingsPanel.isOpen() || tacmap.open;
+  const otherUiOpen = () => suite.open || menu.visible || wheel.visible || settingsPanel.isOpen() || tacmap.open || tutorial.open;
   // capture phase → runs before suite/menu/settings bubble handlers flip their state
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'Escape' || over) return;
@@ -141,6 +145,7 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
       if (performance.now() < hitStopUntil) return; // hit-stop: sim freezes, render breathes
       pauseMenu.sync();
       tacmap.sync();
+      if (tutorial.open && state.time.phase === 'day') return; // guide freezes the day
       if (pauseMenu.freezes()) return; // ESC menu freezes the day; night keeps running (§2.3)
       if (paused && state.time.phase === 'day') return; // §2.3 day pause (P)
       if (paused) paused = false; // night broke the pause
@@ -323,7 +328,7 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
       hud.sync(state, 1 / 60);
       minimap.sync(state);
       audio.syncAmbient(state, gfx.rig.yaw, gfx.walkPhase, 1 / 60);
-      debug.frame();
+      debug?.frame();
     },
   };
   const loop = new FixedLoop(loopHooks);
@@ -338,7 +343,9 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
   };
   rigSync();
 
-  const debug = new DebugConsole(app, input, loop, () => state);
+  // admin console (F8): dev builds always; production needs ?admin=1
+  const adminOn = new URLSearchParams(location.search).get('admin') === '1' || import.meta.env.DEV;
+  const debug = adminOn ? new DebugConsole(app, input, loop, () => state) : null;
   const menu = new ContextMenu(app, input, () => state);
   menu.suiteOpen = () => suite.toggle(true);
   setInterval(() => menu.refresh(), 1000);
