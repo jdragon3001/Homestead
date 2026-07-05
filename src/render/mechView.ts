@@ -32,6 +32,36 @@ function plate(w: number, h: number, d: number, color: number): THREE.Mesh {
   return m;
 }
 
+// soft-edged chamfered slab — the chunky rounded armor look of the concept art
+const slabCache = new Map<string, THREE.BufferGeometry>();
+function slabGeo(w: number, h: number, d: number, r?: number): THREE.BufferGeometry {
+  const rr = Math.max(0.03, Math.min(r ?? Math.min(w, h, d) * 0.18, w / 2 - 0.02, h / 2 - 0.02, d / 2 - 0.02));
+  const key = `${w}|${h}|${d}|${rr.toFixed(3)}`;
+  let geo = slabCache.get(key);
+  if (!geo) {
+    const s = new THREE.Shape();
+    const hw = w / 2, hh = h / 2;
+    s.moveTo(-hw + rr, -hh);
+    s.lineTo(hw - rr, -hh);
+    s.absarc(hw - rr, -hh + rr, rr, -Math.PI / 2, 0, false);
+    s.lineTo(hw, hh - rr);
+    s.absarc(hw - rr, hh - rr, rr, 0, Math.PI / 2, false);
+    s.lineTo(-hw + rr, hh);
+    s.absarc(-hw + rr, hh - rr, rr, Math.PI / 2, Math.PI, false);
+    s.lineTo(-hw, -hh + rr);
+    s.absarc(-hw + rr, -hh + rr, rr, Math.PI, Math.PI * 1.5, false);
+    geo = new THREE.ExtrudeGeometry(s, { depth: Math.max(0.02, d - rr * 2), bevelEnabled: true, bevelThickness: rr, bevelSize: rr * 0.92, bevelSegments: 2, steps: 1 });
+    geo.translate(0, 0, -Math.max(0.02, d - rr * 2) / 2);
+    slabCache.set(key, geo);
+  }
+  return geo;
+}
+function slab(w: number, h: number, d: number, color: number, r?: number): THREE.Mesh {
+  const m = new THREE.Mesh(slabGeo(w, h, d, r), toon(color));
+  m.castShadow = true;
+  return m;
+}
+
 export function buildMech(chassis = 'workhorse'): MechView {
   const look = CHASSIS_LOOK[chassis] ?? CHASSIS_LOOK['workhorse']!;
   const hull = look.hull;
@@ -48,38 +78,51 @@ export function buildMech(chassis = 'workhorse'): MechView {
     for (const side of [-1, 1] as const) {
       const leg = new THREE.Group();
       const key = (side < 0 ? 'lLeg' : 'rLeg') + (pair === 0 ? '' : '2');
-      leg.position.set(side * (look.legPairs === 2 ? 1.6 : 1.1), look.hipY, pairZ[pair]!);
-      const hip = plate(1.0, 0.8, 1.0, steel);
-      const thigh = plate(0.9, 1.6 * look.legScaleY, 1.1, dark);
-      thigh.position.y = -0.85 * look.legScaleY;
-      const knee = new THREE.Group();
-      knee.position.y = -1.6 * look.legScaleY;
-      const shin = plate(0.8, 1.7 * look.legScaleY, 1.4, steel);
-      shin.position.y = -0.65 * look.legScaleY;
-      const foot = plate(1.3, 0.5, 2.1, dark);
-      foot.position.set(0, -1.35 * look.legScaleY, 0.25);
-      // hydraulic piston + toe cleats (G12e greebles)
-      const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 1.5 * look.legScaleY, 5), toon(0xb8b8c0));
-      piston.position.set(side * 0.52, -0.8 * look.legScaleY, 0.45);
-      piston.rotation.x = 0.28;
-      const cleat = plate(1.3, 0.16, 0.3, 0x2d2d2d);
-      cleat.position.set(0, -1.55 * look.legScaleY, 1.1);
-      // sculpt: hip axle, knee cap disc, shin guard, calf block, toe split
-      const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 1.5, 8), toon(0x6a6f74));
+      leg.position.set(side * (look.legPairs === 2 ? 1.6 : 1.15), look.hipY, pairZ[pair]!);
+      const ls = look.legScaleY;
+      // hip: exposed axle drum under a chamfered armor cowl
+      const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 1.7, 10), toon(0x6a6f74));
       axle.rotation.z = Math.PI / 2;
-      const kneeCap = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.95, 8), toon(look.accent));
+      const hipCowl = slab(1.25, 1.05, 1.45, look.hull);
+      hipCowl.position.y = 0.28;
+      const thigh = slab(0.98, 1.95 * ls, 1.3, dark);
+      thigh.position.y = -0.9 * ls;
+      // twin hydraulic pistons: silver rod inside a dark sleeve, working the knee
+      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.9 * ls, 6), toon(0x2f3236));
+      sleeve.position.set(side * 0.58, -0.45 * ls, 0.5);
+      sleeve.rotation.x = 0.3;
+      const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 1.6 * ls, 6), toon(0xc9ced4));
+      piston.position.set(side * 0.58, -0.85 * ls, 0.42);
+      piston.rotation.x = 0.3;
+      const knee = new THREE.Group();
+      knee.position.y = -1.7 * ls;
+      const kneeCap = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 1.05, 10), toon(look.accent));
       kneeCap.rotation.z = Math.PI / 2;
-      kneeCap.position.set(0, 0.05, 0.25);
-      const shinGuard = plate(0.95, 1.5 * look.legScaleY, 0.22, look.hull);
-      shinGuard.position.set(0, -0.6 * look.legScaleY, 0.78);
+      kneeCap.position.set(0, 0.05, 0.2);
+      const kneeBolt = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 1.12, 6), toon(0x2c2f33));
+      kneeBolt.rotation.z = Math.PI / 2;
+      kneeBolt.position.copy(kneeCap.position);
+      const shin = slab(0.92, 1.95 * ls, 1.45, steel);
+      shin.position.y = -0.7 * ls;
+      const shinGuard = slab(1.08, 1.7 * ls, 0.34, look.hull);
+      shinGuard.position.set(0, -0.62 * ls, 0.82);
       shinGuard.rotation.x = -0.08;
-      const calf = plate(0.7, 1.0 * look.legScaleY, 0.5, 0x4a4a4e);
-      calf.position.set(0, -0.5 * look.legScaleY, -0.75);
-      const toe = plate(1.34, 0.28, 0.7, 0x3a3a3e);
-      toe.position.set(0, -1.46 * look.legScaleY, 1.35);
-      knee.add(shin, foot, cleat, kneeCap, shinGuard, calf, toe);
+      const calf = slab(0.78, 1.15 * ls, 0.6, 0x4a4a4e);
+      calf.position.set(0, -0.55 * ls, -0.8);
+      // wide stomper foot: chamfered base, split toes, heel spur
+      const foot = slab(1.55, 0.55, 2.5, dark);
+      foot.position.set(0, -1.45 * ls, 0.3);
+      const toeL = slab(0.68, 0.42, 0.85, 0x3a3a3e);
+      toeL.position.set(-0.4, -1.52 * ls, 1.55);
+      const toeR = slab(0.68, 0.42, 0.85, 0x3a3a3e);
+      toeR.position.set(0.4, -1.52 * ls, 1.55);
+      const heel = slab(0.8, 0.45, 0.6, 0x3a3a3e);
+      heel.position.set(0, -1.5 * ls, -1.0);
+      const ankleGuard = slab(0.9, 0.6, 1.2, look.hull);
+      ankleGuard.position.set(0, -1.05 * ls, 0.35);
+      knee.add(shin, shinGuard, calf, kneeCap, kneeBolt, foot, toeL, toeR, heel, ankleGuard);
       knees.push(knee);
-      leg.add(hip, thigh, piston, axle, knee);
+      leg.add(axle, hipCowl, thigh, sleeve, piston, knee);
       legGroups[key] = leg;
       root.add(leg);
     }
@@ -106,27 +149,46 @@ export function buildMech(chassis = 'workhorse'): MechView {
   headTarget.position.set(0, 0.5, 18);
   cab.add(headBeam, headTarget);
   headBeam.target = headTarget;
-  const chest = plate(look.cabW, look.cabH, 2.6, hull);
+  // barrel chest: big chamfered mass w/ layered plates (concept-art silhouette)
+  const chest = slab(look.cabW, look.cabH, 2.9, hull);
   chest.position.y = look.cabY;
-  const belly = plate(look.cabW * 0.72, 1.0, 2.2, dark);
-  belly.position.y = look.cabY - 1.4;
+  const belly = slab(look.cabW * 0.76, 1.15, 2.4, dark);
+  belly.position.y = look.cabY - 1.45;
+  const bellyGuard = slab(look.cabW * 0.6, 0.9, 0.4, 0x3c4046);
+  bellyGuard.position.set(0, look.cabY - 1.5, 1.25);
   // layered front armor: overlay slab + accent trim edge (welded-plate silhouette)
-  const chestPlate = plate(look.cabW * 0.86, look.cabH * 0.62, 0.26, 0x000000);
+  const chestPlate = slab(look.cabW * 0.9, look.cabH * 0.52, 0.4, 0xffffff);
   (chestPlate.material as THREE.MeshToonMaterial).color.setHex(hull).multiplyScalar(0.82);
-  chestPlate.position.set(0, look.cabY - 0.45, 1.38);
-  const trimEdge = plate(look.cabW * 0.9, 0.16, 0.3, look.accent);
-  trimEdge.position.set(0, look.cabY - 1.05 + look.cabH * 0.31, 1.4);
-  // cockpit: framed glass + dark interior + seat silhouette behind it
-  const window = new THREE.Mesh(new THREE.BoxGeometry(look.cabW * 0.55, 1.0, 0.2), new THREE.MeshBasicMaterial({ color: 0x8fd8e8 }));
-  window.position.set(0, look.cabY + 0.3, 1.35);
-  const winFrame = plate(look.cabW * 0.63, 1.2, 0.1, 0x2e2e32);
-  winFrame.position.set(0, look.cabY + 0.3, 1.32);
-  const cockpitBack = plate(look.cabW * 0.5, 0.92, 0.1, 0x14181c);
-  cockpitBack.position.set(0, look.cabY + 0.3, 1.15);
-  const seat = plate(0.5, 0.6, 0.12, 0x2a3038);
-  seat.position.set(0, look.cabY + 0.15, 1.22);
-  const cap = plate(look.cabW * 0.78, 0.6, 2.0, dark);
-  cap.position.y = look.cabY + 1.5;
+  chestPlate.position.set(0, look.cabY - 0.62, 1.42);
+  const trimEdge = slab(look.cabW * 0.92, 0.18, 0.34, look.accent, 0.06);
+  trimEdge.position.set(0, look.cabY - 0.62 + look.cabH * 0.28, 1.44);
+  // cockpit: recessed lit interior behind tinted glass — pilot visible at the controls
+  const winFrame = slab(look.cabW * 0.66, 1.5, 0.3, 0x23262b, 0.1);
+  winFrame.position.set(0, look.cabY + 0.42, 1.5);
+  // unlit interior — reads warm and lived-in through the glass at any sun angle
+  const cockpitBack = new THREE.Mesh(new THREE.BoxGeometry(look.cabW * 0.52, 1.24, 0.1), new THREE.MeshBasicMaterial({ color: 0x2c3038 }));
+  cockpitBack.position.set(0, look.cabY + 0.42, 1.1);
+  const cockpitWallL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.24, 0.55), new THREE.MeshBasicMaterial({ color: 0x232830 }));
+  cockpitWallL.position.set(-look.cabW * 0.26, look.cabY + 0.42, 1.35);
+  const cockpitWallR = cockpitWallL.clone();
+  cockpitWallR.position.x = look.cabW * 0.26;
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.7, 0.14), new THREE.MeshBasicMaterial({ color: 0x3a444e }));
+  seat.position.set(0, look.cabY + 0.32, 1.18);
+  // the pilot: unlit materials so the figure reads through the glass
+  const pilotMat = new THREE.MeshBasicMaterial({ color: 0xc8503a });
+  const pilotTorso = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.3, 3, 8), pilotMat);
+  pilotTorso.position.set(0, look.cabY + 0.28, 1.3);
+  const pilotHead = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), new THREE.MeshBasicMaterial({ color: 0xd8a878 }));
+  pilotHead.position.set(0, look.cabY + 0.68, 1.3);
+  const pilotCap = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x7a5a38 }));
+  pilotCap.position.set(0, look.cabY + 0.72, 1.3);
+  // glowing dashboard strip under the glass (blooms softly at night)
+  const dash = new THREE.Mesh(new THREE.BoxGeometry(look.cabW * 0.44, 0.09, 0.1), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 1.35, 1.4) }));
+  dash.position.set(0, look.cabY - 0.12, 1.46);
+  const window = new THREE.Mesh(new THREE.BoxGeometry(look.cabW * 0.56, 1.3, 0.06), new THREE.MeshBasicMaterial({ color: 0x9fe0f0, transparent: true, opacity: 0.28, depthWrite: false }));
+  window.position.set(0, look.cabY + 0.42, 1.62);
+  const cap = slab(look.cabW * 0.82, 0.7, 2.2, dark);
+  cap.position.y = look.cabY + 1.55;
   // collar ring + pelvis drum tie the cab to the legs
   const collar = new THREE.Mesh(new THREE.CylinderGeometry(look.cabW * 0.32, look.cabW * 0.38, 0.5, 10), toon(0x55585c));
   collar.position.y = look.cabY - 2.05;
@@ -203,7 +265,7 @@ export function buildMech(chassis = 'workhorse'): MechView {
   seam2.position.set(0, look.cabY - 0.75, 1.31);
   const hitch = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.09, 6, 10), toon(0x555555));
   hitch.position.set(0, look.cabY - 1.6, -1.5);
-  cab.add(chest, belly, chestPlate, trimEdge, window, winFrame, cockpitBack, seat, collar, cap, exhaust, exhaust2, patch1, patch2, antenna, antennaTip, beacon, seam1, seam2, hitch, ...vents);
+  cab.add(chest, belly, bellyGuard, chestPlate, trimEdge, winFrame, cockpitBack, cockpitWallL, cockpitWallR, seat, pilotTorso, pilotHead, pilotCap, dash, window, collar, cap, exhaust, exhaust2, patch1, patch2, antenna, antennaTip, beacon, seam1, seam2, hitch, ...vents);
   root.add(cab);
 
   const lArm = new THREE.Group();
@@ -211,31 +273,46 @@ export function buildMech(chassis = 'workhorse'): MechView {
   const armInner: Record<string, THREE.Group> = {};
   for (const [arm, side, key] of [[lArm, -1, 'L'], [rArm, 1, 'R']] as const) {
     const inner = new THREE.Group(); // recoil offset target
-    const armX = look.cabW / 2 + 0.7;
-    const shoulder = plate(1.3, 1.3, 1.5, dark);
-    shoulder.position.set(side * armX, 5.4 + dy, 0);
-    // pauldron overlay + accent stripe + ball joint + elbow ring
-    const pauldron = plate(1.5, 0.55, 1.7, look.hull);
-    pauldron.position.set(side * armX, 6.05 + dy, 0);
-    const stripe = plate(1.54, 0.14, 1.74, look.accent);
-    stripe.position.set(side * armX, 5.78 + dy, 0);
-    const joint = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 6), toon(0x55585c));
-    joint.position.set(side * (armX - 0.75), 5.35 + dy, 0);
-    const limb = plate(0.9, 0.9, 2.6, hull);
-    limb.position.set(side * armX, 4.7 + dy, 0.6);
-    const elbow = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1.0, 8), toon(0x4a4e52));
-    elbow.rotation.z = Math.PI / 2;
-    elbow.position.set(side * armX, 4.7 + dy, -0.35);
-    const knuckle = plate(1.0, 1.0, 0.4, dark);
-    knuckle.position.set(side * armX, 4.7 + dy, 1.95);
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 1.8, 8), toon(0x3d3d3d));
+    const armX = look.cabW / 2 + 0.95;
+    const shoulderY = 5.7 + dy;
+    // massive shoulder drum + chamfered pauldron cap (the concept's rounded bulk)
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 1.55, 12), toon(dark));
+    drum.rotation.z = Math.PI / 2;
+    drum.position.set(side * armX, shoulderY, 0);
+    const pauldron = slab(1.75, 0.75, 1.95, look.hull);
+    pauldron.position.set(side * armX, shoulderY + 0.72, 0);
+    const stripe = slab(1.79, 0.16, 1.99, look.accent, 0.05);
+    stripe.position.set(side * armX, shoulderY + 0.38, 0);
+    const joint = new THREE.Mesh(new THREE.SphereGeometry(0.46, 10, 8), toon(0x55585c));
+    joint.position.set(side * (armX - 0.85), shoulderY - 0.1, 0);
+    // upper arm drops long — knuckle-dragger stance
+    const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.46, 1.7, 10), toon(0x4a4e52));
+    upperArm.position.set(side * armX, shoulderY - 1.05, 0.12);
+    const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.52, 10, 8), toon(0x3c4046));
+    elbow.position.set(side * armX, shoulderY - 1.95, 0.2);
+    // forearm weapon pod: chunky chamfered housing slung low and forward
+    const podY = shoulderY - 2.35;
+    const pod = slab(1.1, 1.1, 2.9, hull);
+    pod.position.set(side * armX, podY, 0.85);
+    const podPlate = slab(1.2, 0.5, 2.3, dark);
+    podPlate.position.set(side * armX, podY + 0.62, 0.8);
+    const knuckle = slab(1.2, 1.2, 0.55, dark);
+    knuckle.position.set(side * armX, podY, 2.3);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 1.7, 8), toon(0x3d3d3d));
     barrel.rotation.x = Math.PI / 2;
-    barrel.position.set(side * armX, 4.7 + dy, 2.3);
+    barrel.position.set(side * armX - side * 0.22, podY + 0.05, 2.75);
     barrel.name = 'barrel';
-    const brake = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.35, 8), toon(0x2a2a2e));
+    const barrel2 = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 1.45, 8), toon(0x34363a));
+    barrel2.rotation.x = Math.PI / 2;
+    barrel2.position.set(side * armX + side * 0.26, podY - 0.18, 2.6);
+    const brake = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.4, 8), toon(0x2a2a2e));
     brake.rotation.x = Math.PI / 2;
-    brake.position.set(side * armX, 4.7 + dy, 3.05);
-    inner.add(shoulder, pauldron, stripe, joint, limb, elbow, knuckle, barrel, brake);
+    brake.position.set(side * armX - side * 0.22, podY + 0.05, 3.5);
+    // elbow piston working the pod
+    const armPiston = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.3, 6), toon(0xc9ced4));
+    armPiston.position.set(side * (armX + 0.42), shoulderY - 1.5, -0.15);
+    armPiston.rotation.x = -0.5;
+    inner.add(drum, pauldron, stripe, joint, upperArm, elbow, pod, podPlate, knuckle, barrel, barrel2, brake, armPiston);
     arm.add(inner);
     armInner[key] = inner;
     root.add(arm);
