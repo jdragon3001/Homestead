@@ -4,6 +4,7 @@ import type { GameState, LoadoutMode } from './state';
 import { weaponSlot, mdef, createMech } from './state';
 import type { SimCommand } from './input';
 import type { SimEvent } from './events';
+import { soundAlarm } from './people';
 
 const eco = DATA.economy;
 const W = DATA.world;
@@ -64,8 +65,9 @@ export function handleCommand(state: GameState, cmd: SimCommand, events: SimEven
       return true;
     }
     case 'placeTurret': {
-      const { x, z } = cmd as unknown as { x: number; z: number };
-      const def = DATA.turrets.haybale_nest;
+      const { x, z, kind = 'haybale_nest' } = cmd as unknown as { x: number; z: number; kind?: string };
+      const def = DATA.turrets[kind as keyof typeof DATA.turrets];
+      if (!def) return fail(events, 'unknown turret'), true;
       const night = state.time.phase === 'night';
       const price = Math.round(def.price * (night ? eco.turretNightPriceMult : 1));
       if (state.credits < price) return fail(events, 'not enough credits'), true;
@@ -73,7 +75,7 @@ export function handleCommand(state: GameState, cmd: SimCommand, events: SimEven
       const snap = def.gridSnapM;
       state.turrets.push({
         id: state.nextId++,
-        kind: 'haybale_nest',
+        kind,
         x: Math.round(x / snap) * snap,
         z: Math.round(z / snap) * snap,
         hp: def.hp,
@@ -171,6 +173,46 @@ export function handleCommand(state: GameState, cmd: SimCommand, events: SimEven
       const pos = { ...state.mech.pos };
       state.mech = createMech(pos, chassis);
       events.push({ type: 'chassisSwapped', chassis });
+      return true;
+    }
+    case 'alarm': {
+      soundAlarm(state, events);
+      return true;
+    }
+    case 'siloFire': {
+      const { x, z } = cmd as unknown as { x: number; z: number };
+      if (state.siloShells < 1) return fail(events, 'silo empty (1 shell per night)'), true;
+      if (state.siloDeployT > 0 || state.siloTarget) return fail(events, 'silo already deploying'), true;
+      state.siloShells -= 1;
+      state.siloDeployT = eco.siloDeployS;
+      state.siloTarget = { x, z };
+      events.push({ type: 'siloDeploy', x, z, seconds: eco.siloDeployS });
+      return true;
+    }
+    case 'callRepairDrone': {
+      if (state.repairDrone) return fail(events, 'drone already inbound'), true;
+      if (state.credits < eco.repairDronePrice) return fail(events, 'not enough credits'), true;
+      state.credits -= eco.repairDronePrice;
+      state.repairDrone = { t: eco.repairDroneArriveS };
+      events.push({ type: 'repairDroneCalled', seconds: eco.repairDroneArriveS });
+      return true;
+    }
+    case 'kidDrone': {
+      if (!state.npcs.some((n) => n.role === 'kid' && n.alive)) return fail(events, 'no kid to fly it'), true;
+      if (state.kidDrone?.active) { state.kidDrone.active = false; events.push({ type: 'kidDroneRecalled' }); return true; }
+      const rebuild = state.kidDrone !== null && state.kidDrone.hp <= 0;
+      if (rebuild) {
+        if (state.credits < eco.kidDroneRebuildPrice) return fail(events, 'not enough credits to rebuild'), true;
+        state.credits -= eco.kidDroneRebuildPrice;
+      }
+      state.kidDrone = { active: true, hp: eco.kidDroneHp, pos: { x: W.playerFarm.barn.x, z: W.playerFarm.barn.z }, cd: 0 };
+      events.push({ type: 'kidDroneUp' });
+      return true;
+    }
+    case 'crewTurret': {
+      const { id } = cmd as unknown as { id: number };
+      state.crewedTurretId = state.crewedTurretId === id ? null : id; // toggle; one at a time (§9.1)
+      events.push({ type: 'turretCrewed', id: state.crewedTurretId });
       return true;
     }
     case 'order': {

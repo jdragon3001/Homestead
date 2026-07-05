@@ -120,27 +120,58 @@ export function soundAlarm(state: GameState, events: SimEvent[]): void {
 }
 
 function performTakeover(state: GameState, events: SimEvent[]): void {
+  // §11.3 chain: spouse → a surviving kid (suite-only) → surviving neighbor pilots
   const spouse = state.npcs.find((n) => n.role === 'spouse' && n.alive);
-  if (!spouse) return;
-  // §11.3 M1: spouse continues ON FOOT with shotgun + repair tool + suite access
-  state.controlling = 'spouse';
-  state.npcs = state.npcs.filter((n) => n.id !== spouse.id);
-  state.pilot.alive = true;
-  state.pilot.hp = DATA.economy.pilotHp;
-  state.pilot.pos = { ...spouse.pos };
-  state.pilot.weapon = weaponSlot('pilot_shotgun');
-  state.pilot.repairCharges = DATA.economy.repairCharges;
-  state.pilot.repairPool = 0;
-  state.player.mode = 'foot';
-  events.push({ type: 'takeover', name: spouse.name });
-  radio(events, pick(state, S.takeover));
+  if (spouse && state.controlling === 'pilot') {
+    state.controlling = 'spouse';
+    state.npcs = state.npcs.filter((n) => n.id !== spouse.id);
+    state.pilot.alive = true;
+    state.pilot.hp = DATA.economy.pilotHp;
+    state.pilot.pos = { ...spouse.pos };
+    state.pilot.weapon = weaponSlot('pilot_shotgun');
+    state.pilot.repairCharges = DATA.economy.repairCharges;
+    state.pilot.repairPool = 0;
+    state.player.mode = 'foot';
+    events.push({ type: 'takeover', name: spouse.name });
+    radio(events, pick(state, S.takeover));
+    return;
+  }
+  const kid = state.npcs.find((n) => n.role === 'kid' && n.alive);
+  if (kid && state.controlling !== 'kid' && !state.allies.some((a) => a.pilotAlive && !a.mech.destroyed && state.controlling === `ally:${a.id}`)) {
+    // kid plays entirely from the bunker suite (§11.3): no combat body
+    state.controlling = 'kid';
+    kid.inBunker = true;
+    state.pilot.alive = true; // "playable character" for run-over checks
+    state.pilot.hp = 1;
+    state.pilot.pos = { x: DATA.world.playerFarm.bunkerHatch.x, z: DATA.world.playerFarm.bunkerHatch.z };
+    state.player.mode = 'foot';
+    events.push({ type: 'takeover', name: kid.name, suiteOnly: true });
+    return;
+  }
+  const ally = state.allies.find((a) => a.pilotAlive && !a.mech.destroyed);
+  if (ally) {
+    state.controlling = `ally:${ally.id}`;
+    const own = state.mech;
+    state.mech = ally.mech;
+    ally.mech = own;
+    ally.pilotAlive = true; // the neighbor is now the player character
+    state.pilot.alive = true;
+    state.pilot.hp = DATA.economy.pilotHp;
+    state.pilot.pos = { ...state.mech.pos };
+    state.player.mode = 'mech';
+    state.names.pilot = ally.name;
+    events.push({ type: 'takeover', name: ally.name });
+    return;
+  }
+  // no candidates: checkGameOver ends the run
 }
 
 export function onPilotKilled(state: GameState, events: SimEvent[]): void {
   const name = state.controlling === 'pilot' ? state.names.pilot : state.names.spouse;
   if (!state.stats.peopleLost.includes(name)) state.stats.peopleLost.push(name);
-  const spouseAlive = state.npcs.some((n) => n.role === 'spouse' && n.alive);
-  if (state.controlling === 'pilot' && spouseAlive) {
+  const anyNext = state.npcs.some((n) => n.alive)
+    || state.allies.some((a) => a.pilotAlive && !a.mech.destroyed);
+  if (anyNext) {
     state.takeoverT = stringsJson.takeoverBeatS;
     events.push({ type: 'takeoverIncoming', seconds: stringsJson.takeoverBeatS });
   }
@@ -150,7 +181,8 @@ export function onPilotKilled(state: GameState, events: SimEvent[]): void {
 function checkGameOver(state: GameState, events: SimEvent[]): void {
   if (state.gameOver) return;
   const playableLeft = state.pilot.alive || state.takeoverT > 0
-    || state.npcs.some((n) => n.role === 'spouse' && n.alive);
+    || state.npcs.some((n) => n.alive)
+    || state.allies.some((a) => a.pilotAlive && !a.mech.destroyed);
   const occupantsAlive = state.npcs.some((n) => n.alive && n.inBunker);
   const doorFallen = state.bunkerDoorHp <= 0;
   const anyNpcAlive = state.npcs.some((n) => n.alive);

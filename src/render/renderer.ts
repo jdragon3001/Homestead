@@ -29,6 +29,7 @@ export class GameRenderer {
   private shield: THREE.Mesh;
   private rail: THREE.Mesh;
   private railT = 0;
+  private droneMesh: THREE.Group | null = null;
   private outline: OutlinePipeline;
   private world: THREE.Group;
   private terrain: THREE.Mesh;
@@ -130,6 +131,21 @@ export class GameRenderer {
         case 'sacDetonate':
           this.rig.addTrauma(V.traumaPerExplosion);
           break;
+        case 'siloImpact':
+          this.gibs.burst(e['x'] as number, e['z'] as number, 'mech', 16);
+          this.rig.addTrauma(1);
+          break;
+        case 'emerge':
+          this.gibs.burst(e['x'] as number, e['z'] as number, 'vermin', 8);
+          this.rig.addTrauma(0.3);
+          break;
+        case 'stomp':
+        case 'grabThrow':
+          this.rig.addTrauma(0.8);
+          break;
+        case 'roar':
+          this.rig.addTrauma(0.6);
+          break;
         case 'railBeam': {
           const x = e['x'] as number, z = e['z'] as number, yaw = e['yaw'] as number, range = e['range'] as number;
           this.rail.scale.set(1, 1, range);
@@ -185,6 +201,25 @@ export class GameRenderer {
     this.mechView.sync(state.mech, this.walkPhase);
     this.pilotView.sync(state, this.walkPhase);
     this.enemyView.sync(state, performance.now() / 1000);
+    // kid utility drone (§9.5)
+    if (!this.droneMesh) {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.25, 0.9), new THREE.MeshToonMaterial({ color: 0xd8d0b8 }));
+      for (const [dx, dz] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) {
+        const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.04, 8), new THREE.MeshToonMaterial({ color: 0x333333 }));
+        rotor.position.set(dx!, 0.18, dz!);
+        g.add(rotor);
+      }
+      g.add(body);
+      this.droneMesh = g;
+      this.scene.add(g);
+    }
+    const kd = state.kidDrone;
+    this.droneMesh.visible = kd?.active === true;
+    if (kd?.active) {
+      this.droneMesh.position.set(kd.pos.x, terrainHeight(kd.pos.x, kd.pos.z) + 9 + Math.sin(performance.now() / 400) * 0.4, kd.pos.z);
+      this.droneMesh.rotation.y = performance.now() / 300;
+    }
     this.farmView.sync(state);
     // neighbor mechs (§10)
     for (const a of state.allies) {

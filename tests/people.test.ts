@@ -119,9 +119,10 @@ describe('P6 gate — people, alarm, takeover, siege', () => {
     expect(s.player.mode).toBe('foot');
   });
 
-  it('spouse death after takeover = game over with results payload', () => {
+  it('spouse death after takeover = game over with results payload (chain exhausted)', () => {
     const s = newRun('gameover');
-    s.npcs = s.npcs.filter((n) => n.role !== 'spouse'); // spouse already lost
+    s.npcs = s.npcs.filter((n) => n.role !== 'spouse' && n.role !== 'kid'); // spouse + kids already lost
+    for (const a of s.allies) { a.pilotAlive = false; a.mech.destroyed = true; } // no neighbors left (§11.3)
     s.player.mode = 'foot';
     s.pilot.hp = 1;
     for (let i = 0; i < 4; i++) {

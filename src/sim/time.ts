@@ -76,7 +76,8 @@ export function timeSystem(state: GameState, dt: number, events: SimEvent[]): vo
     if (!ts.duskPlanRolled && ts.tInPhaseS >= t.dayLengthS - t.duskLengthS) {
       ts.duskPlanRolled = true;
       const upcoming = ts.nightIndex + 1;
-      state.nightPlan = rollNightPlan(state, upcoming);
+      state.nightPlan = state.prerolledPlan?.night === upcoming ? state.prerolledPlan : rollNightPlan(state, upcoming);
+      state.prerolledPlan = null;
       events.push({ type: 'dusk', night: upcoming });
       events.push({
         type: 'log',

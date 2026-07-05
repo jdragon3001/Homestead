@@ -12,6 +12,7 @@ import { AudioMan } from './ui/audio';
 import { loadSettings, showSettingsPanel } from './ui/settings';
 import { Minimap } from './ui/minimap';
 import { CommandWheel } from './ui/commandWheel';
+import { Suite } from './ui/suite';
 import { maybeRunAutotest } from './autotest';
 
 function boot(): void {
@@ -72,6 +73,7 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig): void {
   };
   let aiming = false;
   let hitStopUntil = 0;
+  let suiteTickSkip = 0;
   let over = false;
   let forced: { input: Partial<import('./sim/input').TickInput>; ticks: number } | null = null;
 
@@ -79,6 +81,12 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig): void {
     tick() {
       if (over) return;
       if (performance.now() < hitStopUntil) return; // hit-stop: sim freezes, render breathes
+      if (suite.open && state.time.phase === 'night') {
+        // §9.3: suite runs the world at 0.2× — sim 1 of every 5 ticks
+        suiteTickSkip = (suiteTickSkip + 1) % 5;
+        if (suiteTickSkip !== 0) { suite.sync(); return; }
+      }
+      if (suite.open) suite.sync();
       if (input.consumeShoulderSwap()) gfx.rig.shoulderRight = !gfx.rig.shoulderRight;
       if (!gfx.rig.cinematic) {
         gfx.rig.yaw = input.yaw;
@@ -154,6 +162,42 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig): void {
           case 'npcKilled':
             hud.say(`${ev['name']} was killed.`, 6);
             break;
+          case 'forecast': {
+            const nodes = (ev['nodes'] as string[]).join(', ');
+            suite.forecastText = `NEXT NIGHT FORECAST\nnodes: ${nodes}\nsignatures: ${(ev['kinds'] as string[]).join(', ')}${ev['bigOne'] ? '\n⚠ MASSIVE SIGNATURE' : ''}`;
+            hud.radioSay(`Forecast in — breach nodes: ${nodes}`);
+            break;
+          }
+          case 'massiveSignature':
+            hud.say('⚠ MASSIVE SIGNATURE ON THE NEXT-NIGHT SCAN.', 8);
+            break;
+          case 'siloDeploy':
+            hud.say(`SILO DEPLOYING — ${ev['seconds']}s to impact. CLEAR THE AREA.`, 6);
+            break;
+          case 'siloImpact':
+            hud.say('Silo shell down.', 3);
+            break;
+          case 'repairDroneCalled':
+            hud.say(`Repair drone inbound, ${ev['seconds']}s.`, 4);
+            break;
+          case 'repairDroneDone':
+            hud.say('Drone patched the worst of it.', 4);
+            break;
+          case 'kidDroneUp':
+            hud.radioSay(`${state.npcs.find((n) => n.role === 'kid' && n.alive)?.name ?? 'The kid'}: Drone's up! I got your back.`);
+            break;
+          case 'kidDroneDown':
+            hud.say('Kid drone down.', 3);
+            break;
+          case 'tremor':
+            hud.say('Ground\'s shaking — something under the soil.', 3);
+            break;
+          case 'roar':
+            hud.say('THE BIG ONE ROARS.', 3);
+            break;
+          case 'bigOne':
+            hud.say('MASSIVE CONTACT AT THE PERIMETER.', 6);
+            break;
           case 'allyRadio':
             hud.radioSay(`${ev['name']}: ${ev['text']}`);
             break;
@@ -180,6 +224,7 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig): void {
             hud.say('…radio static…', 5);
             break;
           case 'takeover':
+            if (ev['suiteOnly']) suite.toggle(true);
             hud.say(`You are ${ev['name']} now. On foot. Bunker suite access only.`, 7);
             break;
           case 'freighterLanded':
@@ -230,7 +275,9 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig): void {
 
   const debug = new DebugConsole(app, input, loop, () => state);
   const menu = new ContextMenu(app, input, () => state);
+  menu.suiteOpen = () => suite.toggle(true);
   setInterval(() => menu.refresh(), 1000);
+  const suite = new Suite(app, input, () => state);
   new CommandWheel(app, input, () => state, () => {
     const m = state.player.mode === 'mech' ? state.mech.pos : state.pilot.pos;
     const d = gfx.rig.lastAimDist;

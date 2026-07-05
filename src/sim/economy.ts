@@ -30,6 +30,8 @@ export function catalog(): CatalogItem[] {
     { id: 'seed_dome_wheat', label: 'Dome Wheat seed (1 plot)', price: eco.seedPrices.dome_wheat },
     { id: 'seed_sugarleaf', label: 'Sugarleaf seed (1 plot)', price: eco.seedPrices.sugarleaf },
     { id: 'sensor_t2', label: 'Sensor suite T2', price: eco.sensorTierPrices['2'] },
+    { id: 'sensor_t3', label: 'Sensor suite T3 (70% forecast)', price: eco.sensorTierPrices['3'] },
+    { id: 'sensor_t4', label: 'Sensor suite T4 (90% + tunnel marks)', price: eco.sensorTierPrices['4'] },
   ];
 }
 
@@ -47,8 +49,8 @@ export function freighterArrive(state: GameState, events: SimEvent[]): void {
     if (itemId === 'calf') {
       const pf = DATA.world.playerFarm;
       state.cattle.push({ id: state.nextId++, pos: { x: pf.paddock.x, z: pf.paddock.z }, hp: eco.cattleHp, ageWeeks: 0, dead: false, corpseT: 0, fleeing: false });
-    } else if (itemId === 'sensor_t2') {
-      state.sensorTier = Math.max(state.sensorTier, 2);
+    } else if (itemId.startsWith('sensor_t')) {
+      state.sensorTier = Math.max(state.sensorTier, Number(itemId.slice('sensor_t'.length)));
     } else if (itemId.startsWith('seed_')) {
       // seeds are consumed by the plant command; track as owned "seed credits"
       state.granary[`__${itemId}`] = (state.granary[`__${itemId}`] ?? 0) + 1;

@@ -258,12 +258,20 @@ export interface GameState {
   director: { spendCredit: number; spent: number; spawned: Record<string, number>; opened: string[]; lastBigOneNight?: number; bigOneSpawned?: boolean };
   dawnCleanupT: number;
   job: { type: 'plant' | 'harvest'; plotId: number; crop: string | null; t: number; total: number } | null;
-  controlling: 'pilot' | 'spouse';
+  controlling: 'pilot' | 'spouse' | 'kid' | string; // 'ally:N' after the full §11.3 chain
   names: { pilot: string; spouse: string };
   takeoverT: number;
   siegeT: number;
   allies: AllyState[];
-  shelteredCount: number; // neighbor family members in the player bunker (§10.3 food headcount)
+  shelteredCount: number;
+  // --- G7 defense (§9)
+  crewedTurretId: number | null;
+  siloShells: number;
+  siloDeployT: number;           // >0 while the shell is deploying
+  siloTarget: { x: number; z: number } | null;
+  repairDrone: { t: number } | null; // arrival countdown
+  kidDrone: { active: boolean; hp: number; pos: Vec2; cd: number } | null;
+  prerolledPlan: NightPlan | null;   // next-night plan, rolled early so T3/T4 can forecast it // neighbor family members in the player bunker (§10.3 food headcount)
   ownedWeapons: string[];
   ownedChassis: string[];
   pendingOrders: string[]; // delivered next freighter (§10 "delayed gratification is sacred")
@@ -430,6 +438,13 @@ export function createRun(seed: string, knobs: Knobs, rng: RngState, startCredit
     siegeT: 0,
     allies: [],
     shelteredCount: 0,
+    crewedTurretId: null,
+    siloShells: 0,
+    siloDeployT: 0,
+    siloTarget: null,
+    repairDrone: null,
+    kidDrone: null,
+    prerolledPlan: null,
     ownedWeapons: ['autocannon'],
     ownedChassis: ['workhorse'],
     pendingOrders: [],

@@ -50,11 +50,27 @@
     "glasscorn": 120
   },
   "sensorTierPrices": {
-    "2": 600
+    "2": 600,
+    "3": 1400,
+    "4": 3000
   },
   "repairToolHpPerS": 15,
   "repairCharges": 5,
   "pilotHp": 100,
   "pilotWalkSpeed": 3.2,
-  "pilotSprintSpeed": 5.5
+  "pilotSprintSpeed": 5.5,
+  "repairDronePrice": 150,
+  "repairDroneRepairHp": 300,
+  "repairDroneArriveS": 15,
+  "kidDroneHp": 80,
+  "kidDroneRebuildPrice": 100,
+  "kidDroneMgDamage": 10,
+  "kidDroneMgRate": 5,
+  "kidDroneEffectiveness": 0.7,
+  "kidDroneRangeM": 30,
+  "siloShellDamage": 4000,
+  "siloShellAoeM": 8,
+  "siloDeployS": 6,
+  "siloShellsPerNight": 1,
+  "suiteTimeScale": 0.2
 }

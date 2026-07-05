@@ -12,6 +12,8 @@ export class ContextMenu {
   private panel: HTMLDivElement;
   visible = false;
 
+  suiteOpen: (() => void) | null = null;
+
   constructor(parent: HTMLElement, private input: InputManager, private getState: () => GameState) {
     this.panel = document.createElement('div');
     this.panel.style.cssText = 'position:absolute;right:18px;top:50%;transform:translateY(-50%);width:280px;max-height:70vh;overflow:auto;background:rgba(12,16,12,.92);color:#d8e2c8;font:12px ui-monospace,monospace;padding:12px;border:1px solid #4a5a3a;border-radius:6px;display:none;pointer-events:auto;z-index:40;';
@@ -123,6 +125,15 @@ export class ContextMenu {
       if (s.pendingOrders.length > 0) this.note(`on order: ${s.pendingOrders.join(', ')}`);
     }
 
+    // --- bunker suite (§9.1)
+    {
+      const h = W.playerFarm.bunkerHatch;
+      if (near(h.x, h.z, 14)) {
+        this.head('BUNKER');
+        this.btn('Enter command suite', () => { this.suiteOpen?.(); this.hide(); });
+      }
+    }
+
     // --- fallen neighbors: claimable mechs (§10.3)
     for (const a of s.allies) {
       if (a.pilotAlive || a.mech.destroyed || a.mechClaimed) continue;
@@ -149,8 +160,11 @@ export class ContextMenu {
     // --- build anywhere on owned land (south farm area, loosely)
     this.head('BUILD');
     const night = s.time.phase === 'night';
-    const tPrice = Math.round(DATA.turrets.haybale_nest.price * (night ? eco.turretNightPriceMult : 1));
-    this.btn(`Hay-bale Gun Nest here (${tPrice} cr${night ? ', 20s drop' : ''})`, s.credits >= tPrice ? () => q({ c: 'placeTurret', kind: 'haybale_nest', x: pos.x + Math.sin(pos.x) * 2 + 6, z: pos.z }) : null);
+    for (const kind of ['haybale_nest', 'water_tank_autocannon', 'flak_post', 'tesla_fence'] as const) {
+      const td = DATA.turrets[kind] as { name: string; price: number };
+      const tPrice = Math.round(td.price * (night ? eco.turretNightPriceMult : 1));
+      this.btn(`${td.name} here (${tPrice} cr${night ? ', 20s drop' : ''})`, s.credits >= tPrice ? () => q({ c: 'placeTurret', kind, x: pos.x + Math.sin(pos.x) * 2 + 6, z: pos.z }) : null);
+    }
     this.btn(`Sprinkler here (${eco.sprinklerPrice} cr)`, s.credits >= eco.sprinklerPrice ? () => q({ c: 'buySprinkler', x: pos.x + 3, z: pos.z + 3 }) : null);
     this.btn(`New field plot (${eco.fieldPlotPrice} cr)`, s.plots.length < eco.maxPlotsM1 && s.credits >= eco.fieldPlotPrice ? () => q({ c: 'buyPlot' }) : null);
 

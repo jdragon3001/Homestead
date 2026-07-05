@@ -207,15 +207,32 @@ export class FarmView {
       let g = this.turrets.get(t.id);
       if (!g) {
         g = new THREE.Group();
-        const bale = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 2.4, 10), toon(0xd8b04a));
-        bale.rotation.z = Math.PI / 2;
-        bale.position.y = 1.5;
-        bale.name = 'bale';
-        const gun = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 2.2, 8), toon(0x3d3d3d));
-        gun.rotation.x = Math.PI / 2;
-        gun.position.set(0, 1.9, 1.2);
+        // body varies by kind (§9.2)
+        let body: THREE.Mesh;
+        if (t.kind === 'water_tank_autocannon') {
+          body = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 3.4, 10), toon(0x8a9aa8));
+          body.position.y = 1.7;
+        } else if (t.kind === 'flak_post') {
+          body = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.2, 1.8), toon(0x5a6a4a));
+          body.position.y = 1.1;
+        } else if (t.kind === 'tesla_fence') {
+          body = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 3.2, 6), toon(0x40c8e8));
+          body.position.y = 1.6;
+        } else {
+          body = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 2.4, 10), toon(0xd8b04a));
+          body.rotation.z = Math.PI / 2;
+          body.position.y = 1.5;
+        }
+        body.name = 'bale';
+        const gunGeo = t.kind === 'flak_post'
+          ? new THREE.CylinderGeometry(0.12, 0.15, 2.6, 8)
+          : new THREE.CylinderGeometry(0.16, 0.2, 2.2, 8);
+        const gun = new THREE.Mesh(gunGeo, toon(0x3d3d3d));
+        gun.rotation.x = t.kind === 'flak_post' ? Math.PI / 4 : Math.PI / 2; // flak points skyward
+        gun.position.set(0, t.kind === 'flak_post' ? 2.6 : 1.9, 1.2);
         gun.name = 'gun';
-        g.add(bale, gun);
+        if (t.kind === 'tesla_fence') gun.visible = false;
+        g.add(body, gun);
         this.scene.add(g);
         this.turrets.set(t.id, g);
       }

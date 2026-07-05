@@ -24,6 +24,13 @@ export function deserializeState(json: string): GameState {
   s.mech.bracePressed ??= false;
   s.mech.back ??= { id: null, cooldownT: 0, activeT: 0, shieldHp: 0, charges: 0 };
   s.mech.staggerT ??= 0;
+  s.crewedTurretId ??= null;
+  s.siloShells ??= 0;
+  s.siloDeployT ??= 0;
+  s.siloTarget ??= null;
+  s.repairDrone ??= null;
+  s.kidDrone ??= null;
+  s.prerolledPlan ??= null;
   for (const e of s.enemies) { e.plateHp ??= []; e.burrow ??= 'none'; e.flying ??= false; e.carryId ??= -1; }
   s.backHeld ??= false;
   s.ownedChassis ??= ['workhorse'];

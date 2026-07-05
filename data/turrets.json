@@ -7,6 +7,37 @@
     "fireRate": 4,
     "rangeM": 40,
     "disguisedUntilFiring": true,
-    "gridSnapM": 2
+    "gridSnapM": 2,
+    "kind": "gun"
+  },
+  "water_tank_autocannon": {
+    "name": "Water-tank Autocannon",
+    "price": 550,
+    "hp": 700,
+    "damage": 90,
+    "fireRate": 1.5,
+    "rangeM": 60,
+    "gridSnapM": 2,
+    "kind": "gun"
+  },
+  "flak_post": {
+    "name": "Flak Post",
+    "price": 650,
+    "hp": 500,
+    "damage": 45,
+    "fireRate": 3,
+    "rangeM": 50,
+    "gridSnapM": 2,
+    "kind": "aa"
+  },
+  "tesla_fence": {
+    "name": "Tesla Fence segment",
+    "price": 120,
+    "hp": 250,
+    "damage": 60,
+    "fireRate": 60,
+    "rangeM": 2.6,
+    "gridSnapM": 2,
+    "kind": "contact"
   }
 }

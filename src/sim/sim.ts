@@ -8,7 +8,7 @@ import { createRun, weaponSlot } from './state';
 import { damageMechPart } from './combat';
 import type { TickInput } from './input';
 import type { SimEvent } from './events';
-import { timeSystem } from './time';
+import { timeSystem, rollNightPlan } from './time';
 import { mechSystem } from './mech';
 import { combatSystem } from './combat';
 import { enemySystem, spawnEnemy } from './enemyAi';
@@ -18,6 +18,8 @@ import { turretSystem } from './turrets';
 import { freighterArrive, freighterDepart, freighterSell } from './economy';
 import { handleCommand } from './commands';
 import { peopleSystem, soundAlarm, duskCallout, breachCallout, dawnCallout, onPilotKilled } from './people';
+import { defenseSystem, buildForecast } from './defense';
+import { effectiveSensorTier } from './people';
 import { createAllies, allySystem, allyWeekly, allyDaily, giveOrder, type OrderType } from './allies';
 
 export const TICK_DT = 1 / DATA.time.tickHz;
@@ -43,7 +45,10 @@ export function simulate(state: GameState, input: TickInput): SimEvent[] {
   // phase-transition hooks run before systems so the director/farm see fresh state
   for (let i = 0; i < events.length; i++) {
     const e = events[i]!;
-    if (e.type === 'nightStart') onNightStart(state, events);
+    if (e.type === 'nightStart') {
+      onNightStart(state, events);
+      state.siloShells = DATA.economy.siloShellsPerNight; // §9.4: 1 shell per night
+    }
     else if (e.type === 'dawn') {
       onDawn(state, events);
       growthAtDawn(state, events);
@@ -51,6 +56,15 @@ export function simulate(state: GameState, input: TickInput): SimEvent[] {
     } else if (e.type === 'dusk') {
       freighterDepart(state, events);
       duskCallout(state, events);
+      // §9.3: preroll next-night plan so T3/T4 can forecast it honestly
+      const upcoming = (e as { night: number }).night;
+      const preroll = rollNightPlan(state, upcoming + 1);
+      state.prerolledPlan = preroll;
+      if (effectiveSensorTier(state) >= 3) {
+        const f = buildForecast(state, preroll);
+        events.push({ type: 'forecast', ...f });
+        if (f.bigOne) events.push({ type: 'massiveSignature', night: f.night });
+      }
     } else if (e.type === 'newDay') {
       allyDaily(state);
       if ((e as { dayOfWeek?: number }).dayOfWeek === DATA.time.freighterDay) {
@@ -64,6 +78,7 @@ export function simulate(state: GameState, input: TickInput): SimEvent[] {
   directorSystem(state, TICK_DT, events);
   enemySystem(state, TICK_DT, events);
   allySystem(state, TICK_DT, events);
+  defenseSystem(state, TICK_DT, events);
   turretSystem(state, TICK_DT, events);
   farmSystem(state, TICK_DT, events);
   dawnCleanupSystem(state, TICK_DT, events);
