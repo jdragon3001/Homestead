@@ -5,6 +5,7 @@ export interface Settings {
   shake: number;     // 0..1
   sensitivity: number;
   volume: number;
+  voice: boolean;
 }
 
 const KEY = 'homestead-settings';
@@ -12,9 +13,9 @@ const KEY = 'homestead-settings';
 export function loadSettings(): Settings {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>;
-    return { gore: s.gore ?? 1, shake: s.shake ?? 1, sensitivity: s.sensitivity ?? 0.0024, volume: s.volume ?? 0.5 };
+    return { gore: s.gore ?? 1, shake: s.shake ?? 1, sensitivity: s.sensitivity ?? 0.0024, volume: s.volume ?? 0.5, voice: s.voice ?? true };
   } catch {
-    return { gore: 1, shake: 1, sensitivity: 0.0024, volume: 0.5 };
+    return { gore: 1, shake: 1, sensitivity: 0.0024, volume: 0.5, voice: true };
   }
 }
 
@@ -49,6 +50,7 @@ export function showSettingsPanel(parent: HTMLElement, current: Settings, onChan
   mk('Screen shake', 0, 1, 0.1, current.shake, (v) => { current.shake = v; });
   mk('Mouse sensitivity', 0.0008, 0.006, 0.0002, current.sensitivity, (v) => { current.sensitivity = v; });
   mk('Volume', 0, 1, 0.05, current.volume, (v) => { current.volume = v; });
+  mk('Radio voice (TTS)', 0, 1, 1, current.voice ? 1 : 0, (v) => { current.voice = v >= 0.5; });
   parent.appendChild(panel);
   let visible = false;
   const api = {

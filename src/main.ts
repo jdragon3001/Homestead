@@ -70,6 +70,7 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
     gfx.rig.shakeScale = settings.shake;
     input.sensitivity = settings.sensitivity;
     audio.setVolume(settings.volume);
+    audio.voiceOn = settings.voice;
   };
   applySettings();
   showSettingsPanel(app, settings, applySettings);
@@ -280,7 +281,7 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
       hud.setPointerLocked(input.pointerLocked);
       hud.sync(state, 1 / 60);
       minimap.sync(state);
-      audio.syncAmbient(state);
+      audio.syncAmbient(state, gfx.rig.yaw);
       debug.frame();
     },
   };
