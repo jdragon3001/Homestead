@@ -173,8 +173,8 @@ function attackTarget(state: GameState, e: EnemyState, dist: number, events: Sim
     return;
   }
 
-  // flying shriekers don't bite — the dive-grab in m3Behavior is their whole attack (§6)
-  if (e.kind === 'shrieker' && e.flying) return;
+  // flying shriekers grab flesh (m3Behavior); vs mechs they talon-swoop (§6 harass)
+  if (e.kind === 'shrieker' && e.flying && g.type !== 'attackMech') return;
 
   // melee (skitter bite / bruiser slam / burrower claw / big-one stomp)
   const meleeDef = def as typeof DATA.enemies.skitter & { structureDamageMult?: number; stompAoeM?: number };

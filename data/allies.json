@@ -1,34 +1,34 @@
 {
-  "assistRadiusM": 150,
+  "assistRadiusM": 70,
   "engageStopM": 26,
   "chaseRadiusBaseM": 90,
-  "retreatCabPct": 0.25,
+  "retreatCabPct": 0.35,
   "stipendPerWeek": 900,
   "aimSpreadDeg": 3.5,
-  "fireRangeM": 70,
+  "fireRangeM": 55,
   "repairPerDayPct": 1.0,
   "ejectSurvival": 0.6,
   "familySize": 3,
   "weaponTiers": [
     {
-      "damage": 40,
+      "damage": 32,
       "fireRate": 5
     },
     {
-      "damage": 40,
-      "fireRate": 8
+      "damage": 36,
+      "fireRate": 6
+    },
+    {
+      "damage": 44,
+      "fireRate": 7
     },
     {
       "damage": 55,
+      "fireRate": 8
+    },
+    {
+      "damage": 68,
       "fireRate": 9
-    },
-    {
-      "damage": 70,
-      "fireRate": 10
-    },
-    {
-      "damage": 90,
-      "fireRate": 11
     }
   ],
   "orderComplianceBase": 0.75,

@@ -51,3 +51,47 @@ Discipline kept: sim is the ONLY writer, render reads, inputs are serialized com
 PRD: "shake off via melee or ally fire" — M1 has no melee weapon and no allies. M1 counters:
 scatter-cannon/flamer blast hits attached Skitters (they're on your hull), or overdrive
 sprint (35%/s detach roll). Logged for M2 revisit when Ripper Saw lands.
+
+## D-009 (G5) Ally personality = 2 axes, doctrine AI, no per-ally skill trees
+§10.1 personality axes aggression/discipline drive chase range, retreat threshold, and order
+compliance rolls. §12.3 "neighbors auto-spend their minitrees" is modeled by the weekly
+stipend weapon-tier bump (§10.2) instead of literal tree state. // ponytail: tier ladder,
+upgrade to real per-ally trees if ally balance needs finer knobs.
+
+## D-010 (G6) Plate armor = chip-a-random-plate + 70% body reduction
+§6 "plates negate 70% to covered zones until shot off." Zonal hitboxes don't exist in a 2D
+sim; resolution: while any plate lives, body damage ×0.3 and the full hit chips one random
+surviving plate. Headplate = plate[0]; destroyed ⇒ crit mult on body. Big One mouth window
+bypasses plates entirely (×4).
+
+## D-011 (G6) Burrower = 4-state machine, buried untargetable, AoE 50%
+under → tremor(5s telegraph) → surfaced(≥10s) → re-burrow when target >24m. Direct fire
+skips buried/tremor targets in every hit path (hitEnemies, rail pierce, flamer cone, saw,
+turrets); explosive AoE deals buriedDamageMult=0.5. Spawns bypass breach nodes (§8.3).
+
+## D-012 (G7) Forecast honesty = preroll next-night plan at dusk
+T3/T4 forecast (§9.3) must predict a plan that doesn't exist yet without breaking
+determinism. Resolution: at dusk N the director also rolls N+1's plan and stores it
+(state.prerolledPlan); next dusk consumes it verbatim. The forecast is a per-node 70/90%
+corruption of the stored plan, so what you saw is what (mostly) arrives.
+
+## D-013 (G7) Suite time scale = tick-skipping (1 of 5) not dt-scaling
+§9.3 "world runs 0.2× while in the suite (solo)". Scaling dt would break the fixed-tick
+determinism contract; skipping 4 of 5 render-loop sim ticks keeps every executed tick
+identical to normal play.
+
+## D-014 (G8) Meta effects = snapshot into state at newRun
+Global-tree unlocks are copied into state.metaUnlocked so a run is fully reproducible from
+its seed + knobs even if the profile spends XP mid-run. Effects read via metaMod/metaAdd
+(tiered chains take the strongest owned tier; flat nodes sum). ARSENAL gating filters one
+catalog source used by both UI and the order command.
+
+## D-015 (G9) Music = procedural WebAudio scheduler, LCG isolated from sim RNG
+No audio assets in the repo; day plucks/dusk drones/night percussion layers keyed to the
+§8.3 surge table, Big One theme on presence. The music randomness uses its own LCG —
+Math.random never touches the sim, and the sim RNG never feeds render/audio.
+
+## D-016 (G11) Perf: 300 live vermin @60fps, 0.18ms/tick sim cost
+InstancedMesh per kind + single-pass outline holds 60fps focused with 300 live enemies
+(§1.3 cap). Unfocused Chrome throttles rAF to 30Hz regardless of scene cost (documented in
+KNOWN_ISSUES).

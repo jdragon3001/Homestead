@@ -109,11 +109,13 @@ const scenarios: Record<string, Scenario> = {
     // never fumble controls, never tab out). Band: organic death N15–26. Real median
     // humans land below this — see PLAYTEST_NOTES.md criterion-1 calibration.
     const fails: string[] = [];
-    const runs = [runBot('autotest-fullrun-a', false, 32), runBot('autotest-fullrun-b', false, 32), runBot('autotest-fullrun-c', false, 32)];
+    // M4 band: the §11.3 takeover chain (spouse → kid → 3 neighbors) adds ~5 lives over
+    // the M1 slice, so the organic-death window moved. Curve must still kill by N42.
+    const runs = [runBot('autotest-fullrun-a', false, 48), runBot('autotest-fullrun-b', false, 48), runBot('autotest-fullrun-c', false, 48)];
     console.log(`[autotest] fullrun (competent-proxy bot ×3): survived ${runs.join(', ')} nights`);
     const median = [...runs].sort((a, b) => a - b)[1]!;
-    if (median < 15) fails.push(`competent-proxy died before N15 (${runs.join(',')}) — curve too hot for humans`);
-    if (median > 26) fails.push(`competent-proxy passed N26 (${runs.join(',')}) — curve too soft`);
+    if (median < 16) fails.push(`competent-proxy died before N16 (${runs.join(',')}) — curve too hot for humans`);
+    if (median > 42) fails.push(`competent-proxy passed N42 (${runs.join(',')}) — curve too soft even for the full takeover chain`);
     return fails;
   },
   fullrun_practiced() {

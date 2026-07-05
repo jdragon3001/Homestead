@@ -1,4 +1,4 @@
-# HOMESTEAD — M1 Vertical Slice
+# HOMESTEAD — Single-Player (M1–M4 feature-complete)
 
 Third-person mech farm-defense in the browser. Farm by day, hold the line by night,
 buy power weekly, lose eventually. Score = Nights survived.
@@ -9,7 +9,7 @@ buy power weekly, lose eventually. Score = Nights survived.
 npm install
 npm run dev          # http://localhost:5173
 npm run build        # typecheck + production build to dist/
-npm run test         # Vitest (50 tests)
+npm run test         # Vitest (90 tests)
 npm run typecheck    # tsc --noEmit (strict)
 ```
 
@@ -35,8 +35,13 @@ breach pressure (±25%), optional seed → START RUN. RESUME appears when a save
 | Reactor overload | hold X | hold LB+RB+Y |
 | Shoulder side swap | Q | RS click |
 | **Context actions** (barn/freighter/fields/build) | **B** | — |
-| Settings (gore/shake/sensitivity/volume) | O | — |
+| Settings (gore/shake/sensitivity/volume/TTS) | O | — |
 | Debug console | F8 | — |
+| **Command wheel (ally orders)** | **Tab (hold)** | — |
+| Hot-swap into neighbor mech | 2 / 3 / 4 | Y |
+| Back-slot item (shield/rig/cache) | F | pad Y |
+| Brace (at anchor points) | G tap | A |
+| Day pause | P | — |
 
 ## Debug console (F8)
 
@@ -71,3 +76,22 @@ Every gameplay number lives in `/data/*.json` (validated at load): `spawn_tables
 · `src/ui` HUD/menus/input · `data/` tuning · `tests/` Vitest · `evidence/` gate
 screenshots · PROGRESS.md build journal · DECISIONS.md ambiguity log · BACKLOG.md
 out-of-scope (§16.2).
+
+## Beyond the slice (M2–M4, all single-player)
+
+- **4 chassis** (Workhorse/Longstride/Widow/Jackknife) with per-chassis in-run skill
+  trees bought at the barn; full weapon catalog incl. Minigun, Ripper Saw, Missile
+  Rack (lock-on), Mortar, Railgun, and back-slot Shield/Repair Rig/Ammo Cache/Floodlights.
+- **Neighbor pilots** on the other farms: doctrine AI, Tab command wheel, 2/3/4
+  hot-swap, pilot-death chain (family shelters with you, plots become workable,
+  mechs claimable).
+- **Full bestiary**: Bruiser (plates+charge), Shrieker (flyer, dive-grab, scream),
+  Burrower (tremor telegraph), Broodmother (egg-sac spawner), and the Big One
+  (N30+ every 8–12 nights, brace beats the grab-throw).
+- **Defense suite**: Water-tank Autocannon, Flak Post (only counter to flyers),
+  Tesla Fence, silo cannon (1 shell/night, friendly fire), repair + kid drones,
+  T3/T4 sensor forecasts, bunker RTS map at 0.2× time.
+- **Meta**: account XP across runs, 3-branch global tree (PILOT/HOMESTEAD/ARSENAL
+  catalog unlocks), 3 profile slots, aggression knob.
+- **Audio**: procedural layered music keyed to the spawn director, positional SFX,
+  TTS radio barks.
