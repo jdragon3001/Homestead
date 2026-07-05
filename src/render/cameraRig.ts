@@ -70,12 +70,13 @@ export class CameraRig {
       const k = this.mountT / 0.7; // 1 → 0
       boom *= 1 - 0.72 * k * k;    // start tight on the cockpit, ease back out
     }
-    const side = (this.shoulderRight ? 1 : -1) * (mech ? 1.6 : 0.55);
+    // true OTS: hull in the off-third; aim mode pushes further over the shoulder + up
+    const side = (this.shoulderRight ? 1 : -1) * (mech ? C.shoulderMechM * (aiming ? 1.35 : 1) : C.shoulderFootM);
 
     const right = new THREE.Vector3(-Math.cos(this.yaw), 0, Math.sin(this.yaw)).multiplyScalar(side); // fwd×up
     // pivot sits beside the shoulder so the hull stays out of screen center
     const groundY = terrainHeight(target.x, target.z);
-    const head = new THREE.Vector3(target.x, groundY + headY + (mech ? 1.2 : 0.2), target.z).add(right);
+    const head = new THREE.Vector3(target.x, groundY + headY + (mech ? (aiming ? 2.0 : 1.2) : 0.2), target.z).add(right);
     const back = new THREE.Vector3(
       Math.sin(this.yaw) * Math.cos(this.pitch),
       -Math.sin(this.pitch),

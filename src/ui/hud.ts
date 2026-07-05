@@ -178,8 +178,8 @@ export class Hud {
       const pips = (slot: typeof w.L, cap = 12) => {
         if (slot.id === null) return '';
         const def = DATA.weapons[slot.id as keyof typeof DATA.weapons];
-        const mag = def.mag <= 0 ? 0 : Math.round((slot.mag / def.mag) * Math.min(cap, def.mag));
         const total = Math.min(cap, Math.max(1, def.mag));
+        const mag = def.mag <= 0 ? 0 : Math.max(0, Math.min(total, Math.round((slot.mag / def.mag) * total)));
         return slot.reloadT > 0 ? '◌'.repeat(total) : '▮'.repeat(mag) + '▯'.repeat(total - mag);
       };
       this.pipL.textContent = pips(w.L);

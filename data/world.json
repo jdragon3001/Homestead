@@ -151,11 +151,13 @@
     "peopleThreatRangeM": 30
   },
   "camera": {
-    "boomMechM": 13,
+    "boomMechM": 14,
     "boomFootM": 3.4,
     "boomAimM": 8,
     "fovDeg": 55,
-    "fovSprintBonusDeg": 8
+    "fovSprintBonusDeg": 8,
+    "shoulderMechM": 3.4,
+    "shoulderFootM": 0.55
   },
   "npcSpeeds": {
     "kid": 4,
