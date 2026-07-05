@@ -456,7 +456,7 @@ export function createRun(seed: string, knobs: Knobs, rng: RngState, startCredit
     ownedWeapons: ['autocannon'],
     ownedChassis: ['workhorse'],
     pendingOrders: [],
-    freighterPresent: false,
+    freighterPresent: true, // day-1 landing: starter shopping before the first night
     nextId,
   };
 }
