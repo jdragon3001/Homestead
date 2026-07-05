@@ -229,6 +229,18 @@ export class GameRenderer {
       } else {
         glow.visible = false;
       }
+      // rift ring: torn open while the breach feeds, breathing slowly
+      const rift = this.world.getObjectByName(`rift-${node.id}`);
+      if (rift) {
+        const open = isNight && opened.has(node.id);
+        rift.visible = open;
+        if (open) {
+          const t = performance.now() / 1000;
+          rift.scale.setScalar(1 + Math.sin(t * 0.9 + node.x * 0.01) * 0.06);
+          const streaks = rift.getObjectByName('riftStreaks');
+          if (streaks) streaks.rotation.z = t * 0.35;
+        }
+      }
     }
 
     if (this.mechView.chassis !== state.mech.chassis) {
@@ -237,6 +249,7 @@ export class GameRenderer {
       this.scene.add(this.mechView.root);
     }
     this.mechView.sync(state.mech, this.walkPhase);
+    this.mechView.setNight(state.player.mode === 'mech' && !state.mech.destroyed ? this.sky.nightAmount : 0);
     this.pilotView.sync(state, this.walkPhase);
     this.enemyView.sync(state, performance.now() / 1000);
     // kid utility drone (§9.5)
@@ -270,6 +283,7 @@ export class GameRenderer {
         this.allyViews.set(a.id, v);
       }
       v.sync(a.mech, performance.now() / 180 + a.id);
+      v.setNight(a.mech.destroyed ? 0 : this.sky.nightAmount);
     }
     this.fx.sync(state, dt);
     this.gibs.step(dt);

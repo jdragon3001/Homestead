@@ -5,6 +5,7 @@ import type { GameState, MechState } from '../sim/state';
 import { toon } from './toon';
 import { terrainHeight } from './terrain';
 import { isCrawling } from '../sim/state';
+import { loadSkinned, findClip } from './models';
 
 export interface MechView {
   root: THREE.Group;
@@ -13,6 +14,8 @@ export interface MechView {
   recoil(slot: string, weapon?: string): void;
   reloadAnim(slot: string, durS: number): void;
   sync(m: MechState, walkPhase: number): void;
+  /** 0=day 1=night — drives headlamp glow + spot beam. */
+  setNight(amount: number): void;
 }
 
 // per-chassis silhouette knobs (§4 roster)
@@ -85,6 +88,24 @@ export function buildMech(chassis = 'workhorse'): MechView {
   const rLeg = legGroups['rLeg']!;
 
   const cab = new THREE.Group();
+  // headlights: warm lamps + a real spot beam, faded in by the renderer at night
+  const lampMat = new THREE.MeshBasicMaterial({ color: 0xffe2a8 });
+  lampMat.name = 'headlamp';
+  for (const lx of [-1, 1]) {
+    const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 0.14, 8), lampMat);
+    lamp.rotation.x = Math.PI / 2;
+    lamp.position.set(lx * look.cabW * 0.32, look.cabY + 1.28, 1.42);
+    cab.add(lamp);
+    const rim = plate(0.46, 0.46, 0.1, 0x2a2a2e);
+    rim.position.set(lx * look.cabW * 0.32, look.cabY + 1.28, 1.34);
+    cab.add(rim);
+  }
+  const headBeam = new THREE.SpotLight(0xffdf9e, 0, 55, 0.52, 0.45, 1.2);
+  headBeam.position.set(0, look.cabY + 1.3, 1.4);
+  const headTarget = new THREE.Object3D();
+  headTarget.position.set(0, 0.5, 18);
+  cab.add(headBeam, headTarget);
+  headBeam.target = headTarget;
   const chest = plate(look.cabW, look.cabH, 2.6, hull);
   chest.position.y = look.cabY;
   const belly = plate(look.cabW * 0.72, 1.0, 2.2, dark);
@@ -232,6 +253,18 @@ export function buildMech(chassis = 'workhorse'): MechView {
       if (o instanceof THREE.Mesh) o.material = (o.material as THREE.Material).clone();
     });
   }
+  // headlamp glow state (found post-clone; excluded from damage tint)
+  const lampMats: THREE.MeshBasicMaterial[] = [];
+  cab.traverse((o) => {
+    if (o instanceof THREE.Mesh && (o.material as THREE.Material).name === 'headlamp') lampMats.push(o.material as THREE.MeshBasicMaterial);
+  });
+  const lampBase = new THREE.Color(0xffe2a8);
+  function setNight(amount: number): void {
+    const glow = 0.55 + amount * 2.6; // >1 = HDR push so the bloom pass catches it
+    for (const lm of lampMats) lm.color.copy(lampBase).multiplyScalar(glow);
+    headBeam.intensity = amount * 260;
+    headBeam.visible = amount > 0.05;
+  }
 
   // damage sparks: one flicker box per part, shown under 60% HP (§4.1 panels/sparks tier)
   const sparks = new Map<string, THREE.Mesh>();
@@ -348,7 +381,7 @@ export function buildMech(chassis = 'workhorse'): MechView {
       group.visible = p.hp > 0 || key === 'cab';
       const corroded = m.corrode.some((c) => c.part === key);
       group.traverse((o) => {
-        if (o instanceof THREE.Mesh && 'color' in o.material) {
+        if (o instanceof THREE.Mesh && 'color' in o.material && (o.material as THREE.Material).name !== 'headlamp') {
           const mat = o.material as THREE.MeshToonMaterial;
           const base = (mat.userData['base'] as THREE.Color | undefined) ?? (mat.userData['base'] = mat.color.clone()) as THREE.Color;
           damageTint.copy(base);
@@ -367,11 +400,12 @@ export function buildMech(chassis = 'workhorse'): MechView {
     }
   }
 
-  return { root, parts, chassis, recoil, reloadAnim, sync };
+  return { root, parts, chassis, recoil, reloadAnim, sync, setNight };
 }
 
 export function buildPilot(): { root: THREE.Group; sync(state: GameState, walkPhase: number): void } {
   const root = new THREE.Group();
+  const fallback = new THREE.Group();
   const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.9, 4, 8), toon(0x4a6a8a));
   body.position.y = 0.9;
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), toon(0xd8b08a));
@@ -380,15 +414,54 @@ export function buildPilot(): { root: THREE.Group; sync(state: GameState, walkPh
   hat.position.y = 1.9;
   const gun = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.9), toon(0x3d3d3d));
   gun.position.set(0.32, 1.1, 0.4);
-  root.add(body, head, hat, gun);
+  fallback.add(body, head, hat, gun);
+  root.add(fallback);
   body.castShadow = true;
+
+  // CC0 farmer takes over when loaded — rifle-idle + run cycle sell the on-foot fantasy
+  let mixer: THREE.AnimationMixer | null = null;
+  let clips: THREE.AnimationClip[] = [];
+  let current: THREE.AnimationAction | null = null;
+  let currentName = '';
+  const play = (name: string, prefer: string[]): void => {
+    if (!mixer || currentName === name) return;
+    const clip = findClip(clips, ...prefer);
+    if (!clip) return;
+    const next = mixer.clipAction(clip);
+    next.reset().fadeIn(0.15).play();
+    current?.fadeOut(0.15);
+    current = next;
+    currentName = name;
+  };
+  loadSkinned('farmer', { height: 1.75 })
+    .then((m) => {
+      const spawned = m.spawn();
+      clips = spawned.clips;
+      mixer = spawned.mixer;
+      root.add(spawned.root);
+      fallback.visible = false;
+      play('idle', ['Idle_Gun', 'Idle_Neutral', 'Idle']);
+    })
+    .catch((err: unknown) => console.warn('pilot model failed, procedural stays', err));
+
+  let lastPhase = 0;
+  let lastT = performance.now();
   return {
     root,
     sync(state: GameState, walkPhase: number) {
       const p = state.pilot;
       root.visible = state.player.mode === 'foot' && p.alive;
-      root.position.set(p.pos.x, terrainHeight(p.pos.x, p.pos.z) + Math.abs(Math.sin(walkPhase * 2)) * 0.06, p.pos.z);
+      root.position.set(p.pos.x, terrainHeight(p.pos.x, p.pos.z) + (mixer ? 0 : Math.abs(Math.sin(walkPhase * 2)) * 0.06), p.pos.z);
       root.rotation.y = p.yaw;
+      const now = performance.now();
+      const dt = Math.min(0.1, (now - lastT) / 1000);
+      lastT = now;
+      if (mixer && root.visible) {
+        const moving = walkPhase !== lastPhase;
+        play(moving ? 'run' : 'idle', moving ? ['Run', 'Walk'] : ['Idle_Gun', 'Idle_Neutral', 'Idle']);
+        mixer.update(dt);
+      }
+      lastPhase = walkPhase;
     },
   };
 }

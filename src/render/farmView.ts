@@ -4,6 +4,7 @@ import { DATA } from '../core/data';
 import type { GameState } from '../sim/state';
 import { toon, toonRamp } from './toon';
 import { mergeGeos } from './enemyView';
+import { loadSkinned, findClip, type SkinnedModel } from './models';
 
 const MAX_PLANTS = 4 * 8 * 8 + 16;
 
@@ -73,6 +74,33 @@ function cowGeo(): THREE.BufferGeometry {
   return mergeGeos(parts, tones);
 }
 
+interface Actor {
+  root: THREE.Object3D;
+  mixer: THREE.AnimationMixer;
+  actions: Map<string, THREE.AnimationAction>;
+  current: string | null;
+  lastX: number;
+  lastZ: number;
+  dead: boolean;
+}
+
+function playAction(a: Actor, name: string, clip: THREE.AnimationClip | null, fade = 0.25, once = false): void {
+  if (a.current === name || !clip) return;
+  let act = a.actions.get(name);
+  if (!act) {
+    act = a.mixer.clipAction(clip);
+    a.actions.set(name, act);
+  }
+  if (once) {
+    act.setLoop(THREE.LoopOnce, 1);
+    act.clampWhenFinished = true;
+  }
+  const prev = a.current ? a.actions.get(a.current) : undefined;
+  act.reset().fadeIn(fade).play();
+  prev?.fadeOut(fade);
+  a.current = name;
+}
+
 export class FarmView {
   private plants: THREE.InstancedMesh;
   private dirt: THREE.Mesh[] = [];
@@ -83,8 +111,20 @@ export class FarmView {
   private freighter: THREE.Group;
   private dummy = new THREE.Object3D();
   private color = new THREE.Color();
+  // skinned CC0 actors (cow/farmer) take over from procedural once loaded
+  private cowModel: SkinnedModel | null = null;
+  private cowActors = new Map<number, Actor>();
+  private npcModel: SkinnedModel | null = null;
+  private npcActors = new Map<number, Actor>();
+  private lastAnimT = performance.now();
 
   constructor(private scene: THREE.Scene) {
+    loadSkinned('cow_a', { height: 1.9 })
+      .then((m) => { this.cowModel = m; })
+      .catch((err: unknown) => console.warn('cow model failed, procedural stays', err));
+    loadSkinned('farmer', { height: 1.75 })
+      .then((m) => { this.npcModel = m; })
+      .catch((err: unknown) => console.warn('farmer model failed, procedural stays', err));
     const geo = new THREE.ConeGeometry(0.5, 1.6, 5);
     geo.translate(0, 0.8, 0);
     this.plants = new THREE.InstancedMesh(geo, new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp() }), MAX_PLANTS);
@@ -179,24 +219,68 @@ export class FarmView {
     this.plants.instanceMatrix.needsUpdate = true;
     if (this.plants.instanceColor) this.plants.instanceColor.needsUpdate = true;
 
-    // cattle
-    let c = 0;
-    for (const cow of state.cattle) {
-      if (c >= 16) break;
-      const graze = cow.dead ? 0 : Math.sin(performance.now() / 1400 + cow.id * 2.3) * 0.05;
-      this.dummy.position.set(cow.pos.x, (cow.dead ? -0.6 : 0) + Math.abs(graze), cow.pos.z);
-      this.dummy.rotation.set((cow.dead ? 1.2 : 0) + graze, (cow.id * 1.7) % 6.28, 0);
-      const grown = 0.5 + 0.5 * Math.min(1, cow.ageWeeks / DATA.economy.cattleMatureWeeks);
-      this.dummy.scale.setScalar(grown);
-      this.dummy.updateMatrix();
-      this.cattle.setMatrixAt(c, this.dummy.matrix);
-      this.color.set(cow.dead ? 0x775555 : 0xe8e2d8);
-      this.cattle.setColorAt(c, this.color);
-      c++;
+    // cattle — skinned animated cows once the model is in; instanced fallback until then
+    const animDt = Math.min(0.1, (performance.now() - this.lastAnimT) / 1000);
+    this.lastAnimT = performance.now();
+    if (this.cowModel) {
+      this.cattle.count = 0;
+      this.cattle.instanceMatrix.needsUpdate = true;
+      const seen = new Set<number>();
+      for (const cow of state.cattle) {
+        seen.add(cow.id);
+        let a = this.cowActors.get(cow.id);
+        if (!a) {
+          const { root, mixer, clips } = this.cowModel.spawn();
+          a = { root, mixer, actions: new Map(), current: null, lastX: cow.pos.x, lastZ: cow.pos.z, dead: false };
+          this.scene.add(root);
+          this.cowActors.set(cow.id, a);
+          playAction(a, 'idle', findClip(clips, 'Idle', 'Idle_2'));
+        }
+        const clips = this.cowModel.clips;
+        const grown = 0.5 + 0.5 * Math.min(1, cow.ageWeeks / DATA.economy.cattleMatureWeeks);
+        a.root.scale.setScalar(grown);
+        a.root.position.set(cow.pos.x, 0, cow.pos.z);
+        if (cow.dead) {
+          if (!a.dead) {
+            a.dead = true;
+            playAction(a, 'death', findClip(clips, 'Death'), 0.15, true);
+          }
+        } else {
+          a.root.rotation.y = (cow.id * 1.7) % 6.28;
+          const moved = Math.hypot(cow.pos.x - a.lastX, cow.pos.z - a.lastZ);
+          if (moved > 0.02) playAction(a, 'walk', findClip(clips, 'Walk'));
+          else playAction(a, (cow.id + Math.floor(performance.now() / 9000)) % 3 === 0 ? 'eat' : 'idle',
+            (cow.id + Math.floor(performance.now() / 9000)) % 3 === 0 ? findClip(clips, 'Eating') : findClip(clips, 'Idle', 'Idle_2'), 0.6);
+        }
+        a.lastX = cow.pos.x;
+        a.lastZ = cow.pos.z;
+        a.mixer.update(animDt);
+      }
+      for (const [id, a] of this.cowActors) {
+        if (!seen.has(id)) {
+          this.scene.remove(a.root);
+          this.cowActors.delete(id);
+        }
+      }
+    } else {
+      let c = 0;
+      for (const cow of state.cattle) {
+        if (c >= 16) break;
+        const graze = cow.dead ? 0 : Math.sin(performance.now() / 1400 + cow.id * 2.3) * 0.05;
+        this.dummy.position.set(cow.pos.x, (cow.dead ? -0.6 : 0) + Math.abs(graze), cow.pos.z);
+        this.dummy.rotation.set((cow.dead ? 1.2 : 0) + graze, (cow.id * 1.7) % 6.28, 0);
+        const grown = 0.5 + 0.5 * Math.min(1, cow.ageWeeks / DATA.economy.cattleMatureWeeks);
+        this.dummy.scale.setScalar(grown);
+        this.dummy.updateMatrix();
+        this.cattle.setMatrixAt(c, this.dummy.matrix);
+        this.color.set(cow.dead ? 0x775555 : 0xe8e2d8);
+        this.cattle.setColorAt(c, this.color);
+        c++;
+      }
+      this.cattle.count = c;
+      this.cattle.instanceMatrix.needsUpdate = true;
+      if (this.cattle.instanceColor) this.cattle.instanceColor.needsUpdate = true;
     }
-    this.cattle.count = c;
-    this.cattle.instanceMatrix.needsUpdate = true;
-    if (this.cattle.instanceColor) this.cattle.instanceColor.needsUpdate = true;
 
     // sprinklers
     while (this.sprinklers.length < state.sprinklers.length) {
@@ -266,7 +350,64 @@ export class FarmView {
       }
     }
 
-    // family NPCs
+    // family NPCs — skinned farmers once loaded (per-role clothing tint, kids smaller)
+    if (this.npcModel) {
+      const seen = new Set<number>();
+      for (const npc of state.npcs) {
+        seen.add(npc.id);
+        let a = this.npcActors.get(npc.id);
+        if (!a) {
+          const old = this.npcs.get(npc.id);
+          if (old) {
+            this.scene.remove(old);
+            this.npcs.delete(npc.id);
+          }
+          const { root, mixer, clips } = this.npcModel.spawn();
+          const kid = npc.role === 'kid';
+          const shirt = npc.role === 'spouse' ? 0x8a4a6a : kid ? 0xc8a03c : 0x4a7a8a;
+          root.traverse((o) => {
+            if (o instanceof THREE.Mesh) {
+              const mats = Array.isArray(o.material) ? o.material : [o.material];
+              o.material = (Array.isArray(o.material)
+                ? mats.map((m) => retint(m as THREE.MeshToonMaterial))
+                : retint(mats[0] as THREE.MeshToonMaterial)) as THREE.Material;
+              function retint(m: THREE.MeshToonMaterial): THREE.Material {
+                if (m.name !== 'Red') return m;
+                const c = m.clone();
+                c.color.set(shirt);
+                return c;
+              }
+            }
+          });
+          if (kid) root.scale.setScalar(0.65);
+          a = { root, mixer, actions: new Map(), current: null, lastX: npc.pos.x, lastZ: npc.pos.z, dead: false };
+          this.scene.add(root);
+          this.npcActors.set(npc.id, a);
+          playAction(a, 'idle', findClip(this.npcModel.clips, 'Idle_Neutral', 'Idle'));
+        }
+        a.root.visible = npc.alive && !npc.inBunker;
+        if (a.root.visible) {
+          const clips = this.npcModel.clips;
+          const moved = Math.hypot(npc.pos.x - a.lastX, npc.pos.z - a.lastZ);
+          if (moved > 0.003) {
+            playAction(a, 'walk', findClip(clips, 'Walk', 'Run'), 0.2);
+            a.root.rotation.y = Math.atan2(npc.pos.x - a.lastX, npc.pos.z - a.lastZ);
+          } else {
+            playAction(a, 'idle', findClip(clips, 'Idle_Neutral', 'Idle'), 0.4);
+          }
+          a.root.position.set(npc.pos.x, 0, npc.pos.z);
+          a.mixer.update(animDt);
+        }
+        a.lastX = npc.pos.x;
+        a.lastZ = npc.pos.z;
+      }
+      for (const [id, a] of this.npcActors) {
+        if (!seen.has(id)) {
+          this.scene.remove(a.root);
+          this.npcActors.delete(id);
+        }
+      }
+    } else
     for (const npc of state.npcs) {
       let g = this.npcs.get(npc.id);
       if (!g) {

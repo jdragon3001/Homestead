@@ -6,6 +6,7 @@ import { roads } from '../sim/world';
 import { toon, toonRamp } from './toon';
 import { terrainHeight } from './terrain';
 import { mergeGeos } from './enemyView';
+import { bakeGeo } from './models';
 import { plankTexture, corrugatedTexture, shingleTexture, dirtTexture, concreteTexture } from './textures';
 
 const W = DATA.world;
@@ -26,6 +27,44 @@ function box(geoOrMat: THREE.Material, w: number, h: number, d: number, x: numbe
 
 let prSeed = 424242;
 const prnd = () => { prSeed = (prSeed * 1664525 + 1013904223) >>> 0; return prSeed / 0xffffffff; };
+
+interface Placement { m: THREE.Matrix4; c: THREE.Color }
+
+/** Replace procedural scatter with baked CC0 model variants once they stream in.
+ *  Placements (matrix + light-cast color) are reused; variant = index round-robin. */
+function swapInScatter(
+  g: THREE.Group,
+  olds: THREE.Object3D[],
+  placements: Placement[],
+  bakes: Promise<import('./models').BakedModel>[],
+  opts: { castShadow?: boolean; lightCast?: number } = {},
+): void {
+  Promise.all(bakes)
+    .then((models) => {
+      const per = models.map(() => [] as Placement[]);
+      placements.forEach((p, i) => per[i % models.length]!.push(p));
+      const white = new THREE.Color(0xffffff);
+      const cast = new THREE.Color();
+      models.forEach(({ geo, map }, vi) => {
+        const list = per[vi]!;
+        if (list.length === 0) return;
+        const mesh = new THREE.InstancedMesh(geo, new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp(), vertexColors: true, map }), list.length);
+        mesh.castShadow = opts.castShadow ?? true;
+        mesh.receiveShadow = true;
+        list.forEach((p, i) => {
+          mesh.setMatrixAt(i, p.m);
+          cast.copy(white).lerp(p.c, opts.lightCast ?? 0.3);
+          mesh.setColorAt(i, cast);
+        });
+        g.add(mesh);
+      });
+      for (const o of olds) {
+        g.remove(o);
+        if (o instanceof THREE.InstancedMesh) o.geometry.dispose();
+      }
+    })
+    .catch((err: unknown) => console.warn('scatter model swap failed, procedural stays', err));
+}
 
 function farmCompound(g: THREE.Group, fx: number, fz: number, interactive: boolean): void {
   const plank = plankTexture();
@@ -334,6 +373,7 @@ function scatterProps(g: THREE.Group): void {
   const m4 = new THREE.Matrix4();
   const col = new THREE.Color();
   const treeGreens = [0x4f8a46, 0x5d9c50, 0x467e52, 0x6aa04e, 0x3f7a48];
+  const treePlacements: Placement[] = [];
   let placed = 0, guard = 0;
   while (placed < COUNT && guard++ < 8000) {
     const a = prnd() * Math.PI * 2;
@@ -353,10 +393,15 @@ function scatterProps(g: THREE.Group): void {
     can1.setColorAt(placed, col);
     can2.setColorAt(placed, col.clone().multiplyScalar(1.12));
     can3.setColorAt(placed, col.clone().multiplyScalar(1.22));
+    treePlacements.push({ m: m4.clone(), c: col.clone() });
     placed++;
   }
   trunks.count = can1.count = can2.count = can3.count = placed;
   g.add(trunks, can1, can2, can3);
+  // stylized pine variants (Quaternius, CC0) take over from the cone pines
+  swapInScatter(g, [trunks, can1, can2, can3], treePlacements,
+    [1, 2, 3, 4, 5].map((i) => bakeGeo('pine_b', { height: 14, node: `PineTree_${i}` })),
+    { lightCast: 0.25 });
 
   // grass tufts: 3 thin crossed cones merged, ~4500 instances, hue matches terrain patches
   const blade = () => {
@@ -425,6 +470,7 @@ function scatterProps(g: THREE.Group): void {
   const BUSHES = 140;
   const bushes = new THREE.InstancedMesh(bushGeo, toon(0xffffff), BUSHES);
   bushes.castShadow = true;
+  const bushPlacements: Placement[] = [];
   let bp = 0; guard = 0;
   while (bp < BUSHES && guard++ < 4000) {
     const a = prnd() * Math.PI * 2;
@@ -438,16 +484,24 @@ function scatterProps(g: THREE.Group): void {
     bushes.setMatrixAt(bp, m4);
     col.setHex(0x4e8a4a).offsetHSL((prnd() - 0.5) * 0.04, 0, (prnd() - 0.5) * 0.1);
     bushes.setColorAt(bp, col);
+    bushPlacements.push({ m: m4.clone(), c: col.clone() });
     bp++;
   }
   bushes.count = bp;
   g.add(bushes);
+  swapInScatter(g, [bushes], bushPlacements, [
+    bakeGeo('bushes', { height: 1.3, node: 'Bush' }),
+    bakeGeo('bush_flowers', { height: 1.4 }),
+    bakeGeo('bushes', { height: 1.2, node: 'Bush_Flowers' }),
+    bakeGeo('bush_a', { height: 1.5 }),
+  ], { lightCast: 0.2 });
 
   // rocks
   const ROCKS = 70;
   const rockGeo = new THREE.DodecahedronGeometry(1.4, 0);
   const rocks = new THREE.InstancedMesh(rockGeo, toon(0xffffff), ROCKS);
   rocks.castShadow = true;
+  const rockPlacements: Placement[] = [];
   let rp = 0; guard = 0;
   while (rp < ROCKS && guard++ < 2000) {
     const a = prnd() * Math.PI * 2;
@@ -461,10 +515,14 @@ function scatterProps(g: THREE.Group): void {
     rocks.setMatrixAt(rp, m4);
     col.setHex(0x8a8577).offsetHSL((prnd() - 0.5) * 0.03, 0, (prnd() - 0.5) * 0.16);
     rocks.setColorAt(rp, col);
+    rockPlacements.push({ m: m4.clone(), c: col.clone() });
     rp++;
   }
   rocks.count = rp;
   g.add(rocks);
+  swapInScatter(g, [rocks], rockPlacements,
+    [1, 2, 3, 4, 5].map((i) => bakeGeo('rocks_b', { height: 2.2, node: `Rock_${i}` })),
+    { lightCast: 0.45 });
 
   // power poles along roads
   const poleMat = toon(0x6b5233);
@@ -577,6 +635,43 @@ export function buildWorld(): THREE.Group {
     glow.position.set(node.x, 9, node.z);
     cluster.add(glow);
     g.add(cluster);
+    // rift: energy ring torn into the sky above the breach (reference: dome-tear shot).
+    // HDR-pushed colors (>1) so the bloom pass ignites it against the night sky.
+    const rift = new THREE.Group();
+    rift.name = `rift-${node.id}`;
+    const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.7, 2.6, 3.4), fog: false });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(11, 0.7, 8, 48), ringMat);
+    const ring2 = new THREE.Mesh(
+      new THREE.TorusGeometry(12.6, 0.22, 6, 48),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, 2.6, 3.0), transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }),
+    );
+    // the void: near-black portal interior with a faint deep-blue cast
+    const disk = new THREE.Mesh(
+      new THREE.CircleGeometry(10.7, 32),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.015, 0.05, 0.12), side: THREE.DoubleSide, fog: false }),
+    );
+    const innerGlow = new THREE.Mesh(
+      new THREE.TorusGeometry(9.6, 0.9, 8, 48),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 0.9, 1.4), transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }),
+    );
+    // radial energy streaks around the rim
+    const streaks = new THREE.Group();
+    streaks.name = 'riftStreaks';
+    const streakMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 2.2, 2.6), transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    for (let s = 0; s < 18; s++) {
+      const a = (s / 18) * Math.PI * 2;
+      const len = 2.6 + ((s * 37) % 7);
+      const streak = new THREE.Mesh(new THREE.PlaneGeometry(0.3, len), streakMat);
+      streak.position.set(Math.cos(a) * (11.4 + len / 2), Math.sin(a) * (11.4 + len / 2), 0);
+      streak.rotation.z = a - Math.PI / 2;
+      streaks.add(streak);
+    }
+    rift.add(ring, ring2, disk, innerGlow, streaks);
+    rift.position.set(node.x, 42, node.z);
+    rift.lookAt(0, 8, 0); // faces the valley from the dome wall
+    rift.scale.setScalar(1.5);
+    rift.visible = false;
+    g.add(rift);
   }
 
   scatterProps(g);

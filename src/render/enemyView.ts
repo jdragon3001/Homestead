@@ -5,8 +5,22 @@ import { DATA } from '../core/data';
 import type { GameState } from '../sim/state';
 import { toonRamp } from './toon';
 import { terrainHeight } from './terrain';
+import { bakeGeo } from './models';
 
 const MAX = DATA.spawn.concurrentCap + 50;
+
+// CC0 model per kind (public/models, see MODELS.md); heights match the old procedural
+// silhouettes so gameplay reads (and DATA hit radii) stay untouched. Procedural geo is
+// the instant fallback until the GLB streams in.
+const MODEL_LOOK: Record<string, { model: string; height: number; yaw: number; tint?: number; colorScale?: number; pose?: { clip: string; time: number } }> = {
+  skitter: { model: 'spider', height: 1.05, yaw: Math.PI, pose: { clip: 'Spider_Walk', time: 0.25 } },
+  spitter: { model: 'spiky_blob', height: 2.0, yaw: Math.PI, pose: { clip: 'Idle', time: 0.4 } },
+  bruiser: { model: 'crab_enemy', height: 2.6, yaw: Math.PI, pose: { clip: 'Walk', time: 0.3 } },
+  shrieker: { model: 'wasp', height: 1.35, yaw: Math.PI, pose: { clip: 'Wasp_Flying', time: 0.15 } },
+  burrower: { model: 'worm', height: 1.7, yaw: Math.PI },
+  broodmother: { model: 'spider', height: 4.8, yaw: Math.PI, tint: 0xe8c0e0, colorScale: 1.15, pose: { clip: 'Spider_Attack', time: 0.5 } },
+  big_one: { model: 'giant', height: 9.5, yaw: Math.PI, pose: { clip: 'Walk', time: 0.45 } },
+};
 
 function legSet(count: number, r: number, y: number, len: number, thick = 0.06): THREE.BufferGeometry[] {
   // splayed stick legs around the body — static geo; the waddle roll sells the walk
@@ -288,6 +302,9 @@ export class EnemyView {
   private color = new THREE.Color();
   private pulses = new Map<number, number>(); // id → time the lunge pulse started
   private deaths = new Map<number, number>(); // id → time first seen dead (fall-over anim)
+  // light species cast multiplying vertex hues; swapped to near-white once a GLB model
+  // (which carries its own colors) replaces the procedural geo
+  private base: Record<string, number> = { skitter: 0xcabce0, spitter: 0xc8e0b8, bruiser: 0xd8c0a8, shrieker: 0xe0d8b0, burrower: 0xd0c0a8, broodmother: 0xe0c0d8, big_one: 0xc0d0c0 };
 
   attackPulse(id: number): void {
     this.pulses.set(id, performance.now());
@@ -314,12 +331,29 @@ export class EnemyView {
     this.meshes['broodmother'] = mk(broodmotherGeo(), 0xe0c0d8);
     this.meshes['big_one'] = mk(bigOneGeo(), 0xc0d0c0);
     this.meshes['__mound'] = mk(moundGeo(), 0x7a5a3a);
+
+    // stream in the CC0 models; swap geometry (and atlas) in place when ready
+    for (const [kind, cfg] of Object.entries(MODEL_LOOK)) {
+      bakeGeo(cfg.model, { height: cfg.height, yaw: cfg.yaw, tint: cfg.tint, colorScale: cfg.colorScale, pose: cfg.pose })
+        .then(({ geo, map }) => {
+          const mesh = this.meshes[kind];
+          if (!mesh) return;
+          mesh.geometry.dispose();
+          mesh.geometry = geo;
+          if (map) {
+            const mat = mesh.material as THREE.MeshToonMaterial;
+            mat.map = map;
+            mat.needsUpdate = true;
+          }
+          this.base[kind] = 0xf4f4f4; // model owns its palette; keep damage flash headroom
+        })
+        .catch((err: unknown) => console.warn(`enemy model ${cfg.model} failed, procedural fallback stays`, err));
+    }
   }
 
   sync(state: GameState, timeS: number): void {
     const counts: Record<string, number> = { skitter: 0, spitter: 0, bruiser: 0, shrieker: 0, burrower: 0, broodmother: 0, big_one: 0, __mound: 0 };
-    // hue lives in vertex tints now; base is a light species cast so damage flashes still read
-    const base: Record<string, number> = { skitter: 0xcabce0, spitter: 0xc8e0b8, bruiser: 0xd8c0a8, shrieker: 0xe0d8b0, burrower: 0xd0c0a8, broodmother: 0xe0c0d8, big_one: 0xc0d0c0 };
+    const base = this.base;
     for (const e of state.enemies) {
       // buried burrowers render only as a tremor mound
       if (e.kind === 'burrower' && (e.burrow === 'under' || e.burrow === 'tremor')) {
