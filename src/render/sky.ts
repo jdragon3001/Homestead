@@ -8,6 +8,7 @@ import { nightLengthS } from '../sim/time';
 export class Sky {
   sun: THREE.DirectionalLight;
   ambient: THREE.HemisphereLight;
+  rim!: THREE.DirectionalLight;
   private dayFog = new THREE.Color(0xbfd9e8);
   private duskFog = new THREE.Color(0x8a6a7a);
   private nightFog = new THREE.Color(0x111a2c);
@@ -26,12 +27,16 @@ export class Sky {
     this.sun.position.set(100, 200, 50);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.6;
     const cam = this.sun.shadow.camera;
     cam.left = cam.bottom = -120;
     cam.right = cam.top = 120;
     cam.far = 800;
     this.ambient = new THREE.HemisphereLight(0xcfe8ff, 0x6a8a5a, 0.9);
-    scene.add(this.sun, this.sun.target, this.ambient);
+    // cool rim/back light opposite the sun — pops silhouettes, no shadow cost
+    this.rim = new THREE.DirectionalLight(0xa8c8ff, 0.55);
+    scene.add(this.sun, this.sun.target, this.ambient, this.rim, this.rim.target);
     scene.fog = new THREE.Fog(this.dayFog.clone(), 350, 1600);
 
     // gradient skydome (outside the energy dome)
@@ -58,11 +63,18 @@ export class Sky {
         uniform vec3 uTop, uHorizon, uSunDir, uSunGlow;
         uniform float uGlowAmt;
         varying vec3 vDir;
+        // cheap hash dither kills gradient banding
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         void main() {
           float h = clamp(vDir.y, 0.0, 1.0);
           vec3 col = mix(uHorizon, uTop, pow(h, 0.62));
+          // brighter haze band hugging the horizon
+          col = mix(col, uHorizon * 1.08, exp(-h * 9.0) * 0.6);
           float s = pow(max(dot(normalize(vDir), uSunDir), 0.0), 5.0);
           col += uSunGlow * s * uGlowAmt;
+          // wide soft secondary glow
+          col += uSunGlow * pow(max(dot(normalize(vDir), uSunDir), 0.0), 1.6) * uGlowAmt * 0.25;
+          col += (hash(gl_FragCoord.xy) - 0.5) * 0.012;
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -142,6 +154,9 @@ export class Sky {
       focusZ + Math.sin(az) * r * Math.cos(elev),
     );
     this.sun.target.position.set(focusX, 0, focusZ);
+    this.rim.position.set(focusX * 2 - this.sun.position.x, this.sun.position.y * 0.5 + 60, focusZ * 2 - this.sun.position.z);
+    this.rim.target.position.set(focusX, 0, focusZ);
+    this.rim.intensity = 0.55 - night * 0.25;
 
     const sunDay = new THREE.Color(0xfff2d8);
     const sunDusk = new THREE.Color(0xff9a5a);
