@@ -270,3 +270,21 @@ Full stylized-graphics pass, all render-only (sim untouched, smoke PASS):
 - Night: fireflies (drifting blinking points), existing stars/moon kept.
 - Verified: 90 tests, smoke determinism PASS, 120fps @ 300 sculpted vermin,
   prod build clean, zero console errors.
+
+## GFX8 — CC0 model integration + bloom lighting pass
+- GLB pipeline (render/models.ts): bakeGeo → vertex-colored instanced geometry
+  (per-vertex atlas sampling, single-atlas UV fast path, pose freezing) +
+  loadSkinned actor spawner (SkeletonUtils clones, toon-converted materials).
+- Enemies remodeled (Quaternius CC0): skitter=spider, spitter=green spiky blob,
+  bruiser=crab, shrieker=wasp, burrower=worm, broodmother=giant tinted spider,
+  big_one=giant (walk-pose bake). Same InstancedMesh path + damage tint flashes.
+- Farm life: animated skinned cows (walk/eat/idle/death, cream/brown herd mix),
+  farmer-model family NPCs w/ per-role shirt tints, armed farmer pilot on foot.
+- World scatter: 5 pine + 5 rock + 4 bush GLB variants over the deterministic
+  procedural placements (round-robin, light-cast instance tints).
+- Lighting: quarter-res selective bloom composited with the outline pass; mech
+  headlamps + real spot beam at night (allies too); rift rings over open breach
+  nodes (HDR ring, void disk, radial streaks, slow pulse); MODELS.md/-.json
+  attribution.
+- Verified: 90 tests green, smoke/night10combat/fullrun autotests PASS in-browser,
+  prod build clean, 60fps @ 300 vermin under bloom, day/night screenshot sweep.

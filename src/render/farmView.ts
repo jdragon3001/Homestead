@@ -231,6 +231,25 @@ export class FarmView {
         let a = this.cowActors.get(cow.id);
         if (!a) {
           const { root, mixer, clips } = this.cowModel.spawn();
+          // herd variety: every other cow gets a cream hide
+          if (cow.id % 2 === 0) {
+            const hide: Record<string, number> = { Main: 0xcdbfa5, Main_Light: 0xe8e0d0 };
+            root.traverse((o) => {
+              if (o instanceof THREE.Mesh) {
+                const mats = Array.isArray(o.material) ? o.material : [o.material];
+                o.material = (Array.isArray(o.material)
+                  ? mats.map(recow)
+                  : recow(mats[0]!)) as THREE.Material;
+                function recow(mm: THREE.Material): THREE.Material {
+                  const target = hide[mm.name];
+                  if (target === undefined) return mm;
+                  const c = (mm as THREE.MeshToonMaterial).clone();
+                  c.color.set(target);
+                  return c;
+                }
+              }
+            });
+          }
           a = { root, mixer, actions: new Map(), current: null, lastX: cow.pos.x, lastZ: cow.pos.z, dead: false };
           this.scene.add(root);
           this.cowActors.set(cow.id, a);

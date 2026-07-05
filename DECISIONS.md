@@ -95,3 +95,18 @@ Math.random never touches the sim, and the sim RNG never feeds render/audio.
 InstancedMesh per kind + single-pass outline holds 60fps focused with 300 live enemies
 (§1.3 cap). Unfocused Chrome throttles rAF to 30Hz regardless of scene cost (documented in
 KNOWN_ISSUES).
+
+## D-017 (GFX8) CC0 GLB models bake into the existing instanced toon pipeline
+Quaternius CC0 packs (via poly.pizza, manifest in public/models/MODELS.json) replace the
+procedural enemy/cattle/NPC/scatter sculpts. Enemies bake to ONE vertex-colored geometry
+per kind (per-vertex atlas sampling; skinned bind poses frozen at an animation frame via
+applyBoneTransform so humanoids don't T-pose) and hot-swap into the same InstancedMesh —
+damage tints, death anims, hit radii and the 300-cap perf budget are untouched. Low-count
+actors (≤16 cows, ~4 NPCs, pilot) use real SkinnedMesh clones + AnimationMixer clips.
+Procedural geo stays as the instant fallback until each GLB streams in.
+
+## D-018 (GFX8) Hand-rolled selective bloom, no EffectComposer
+Bright-extract + separable gaussian at quarter res, composited additively in the same quad
+pass as the depth-edge outline. EffectComposer was rejected: its ping-pong render targets
+complicate the shared depth texture the outline needs, and double tone mapping is easy to
+trip. HDR-pushed MeshBasic colors (>1.0) mark emitters: headlamps, rift rings, windows.

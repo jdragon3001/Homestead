@@ -13,7 +13,7 @@ const MAX = DATA.spawn.concurrentCap + 50;
 // silhouettes so gameplay reads (and DATA hit radii) stay untouched. Procedural geo is
 // the instant fallback until the GLB streams in.
 const MODEL_LOOK: Record<string, { model: string; height: number; yaw: number; tint?: number; colorScale?: number; pose?: { clip: string; time: number } }> = {
-  skitter: { model: 'spider', height: 1.05, yaw: Math.PI, pose: { clip: 'Spider_Walk', time: 0.25 } },
+  skitter: { model: 'spider', height: 1.05, yaw: Math.PI, colorScale: 1.55, pose: { clip: 'Spider_Walk', time: 0.25 } },
   spitter: { model: 'spiky_blob', height: 2.0, yaw: Math.PI, pose: { clip: 'Idle', time: 0.4 } },
   bruiser: { model: 'crab_enemy', height: 2.6, yaw: Math.PI, pose: { clip: 'Walk', time: 0.3 } },
   shrieker: { model: 'wasp', height: 1.35, yaw: Math.PI, pose: { clip: 'Wasp_Flying', time: 0.15 } },

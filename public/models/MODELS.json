@@ -27,54 +27,12 @@
     "page": "https://poly.pizza/m/Gs3yfsV5lB",
     "url": "https://static.poly.pizza/b9bbf6bd-2b21-4013-bc38-0f5e524ac12c.glb"
   },
-  "enemy_large": {
-    "name": "Enemy Large",
-    "author": "Quaternius",
-    "license": "CC0",
-    "page": "https://poly.pizza/m/UgBmRVnQ9h",
-    "url": "https://static.poly.pizza/7a104a5a-9ff9-4e2e-889f-0de51d6d6195.glb"
-  },
-  "enemy_small": {
-    "name": "Enemy Small",
-    "author": "Quaternius",
-    "license": "CC0",
-    "page": "https://poly.pizza/m/4LjT020LQh",
-    "url": "https://static.poly.pizza/4d23d8b4-4e88-4e88-9fd8-176e1abb66c0.glb"
-  },
-  "enemy_flying": {
-    "name": "Enemy Flying",
-    "author": "Quaternius",
-    "license": "CC0",
-    "page": "https://poly.pizza/m/kzpT6fNmM5",
-    "url": "https://static.poly.pizza/45d716f2-a942-404f-82f6-73c24e013a27.glb"
-  },
   "giant": {
     "name": "Giant",
     "author": "Quaternius",
     "license": "CC0",
     "page": "https://poly.pizza/m/BldaiPtyJa",
     "url": "https://static.poly.pizza/260aff73-1409-4a45-9746-b078229d8cf3.glb"
-  },
-  "demon": {
-    "name": "Demon",
-    "author": "Quaternius",
-    "license": "CC0",
-    "page": "https://poly.pizza/m/Mo2ky6vkf8",
-    "url": "https://static.poly.pizza/c2e39eb4-4b8e-4d31-b014-d637bf4e15c6.glb"
-  },
-  "beetle": {
-    "name": "Beetle",
-    "author": "Poly by Google",
-    "license": "CC-BY",
-    "page": "https://poly.pizza/m/4yufxgZ1QQ2",
-    "url": "https://static.poly.pizza/3c130437-d1cb-48ee-86a6-0beeeb60f784.glb"
-  },
-  "ant": {
-    "name": "Ant",
-    "author": "Poly by Google",
-    "license": "CC-BY",
-    "page": "https://poly.pizza/m/90PJjBye5ZC",
-    "url": "https://static.poly.pizza/1f422002-4e86-4874-a82c-4551ad6223e9.glb"
   },
   "cow_a": {
     "name": "Cow",
@@ -83,20 +41,6 @@
     "page": "https://poly.pizza/m/26zM1outCr",
     "url": "https://static.poly.pizza/382b3d4a-a7c9-4c03-9858-3df630d90047.glb"
   },
-  "cow_b": {
-    "name": "Cow",
-    "author": "Quaternius",
-    "license": "CC0",
-    "page": "https://poly.pizza/m/5XSc2Fka3F",
-    "url": "https://static.poly.pizza/48c5f4af-07d6-4493-a261-0919967afe85.glb"
-  },
-  "bull": {
-    "name": "Bull",
-    "author": "Quaternius",
-    "license": "CC0",
-    "page": "https://poly.pizza/m/a8PIIYwF7r",
-    "url": "https://static.poly.pizza/5704ef69-2c27-4de8-a942-70a29458af21.glb"
-  },
   "farmer": {
     "name": "Farmer",
     "author": "Quaternius",
@@ -104,47 +48,12 @@
     "page": "https://poly.pizza/m/7pn3R6hPvE",
     "url": "https://static.poly.pizza/81f2f0cf-6f53-4b57-92ea-dba0928620f2.glb"
   },
-  "crops": {
-    "name": "Crops",
-    "author": "Quaternius",
-    "license": "CC0",
-    "page": "https://poly.pizza/m/Ro6K0Yg7mx",
-    "url": "https://static.poly.pizza/2df95a2a-38b4-40dd-ac8d-9b290b550c63.glb"
-  },
-  "hay": {
-    "name": "Hay",
-    "author": "Quaternius",
-    "license": "CC0",
-    "page": "https://poly.pizza/m/Yu8TOERkpw",
-    "url": "https://static.poly.pizza/8ab0043c-9a54-47b1-9b46-31b98d2f6ed8.glb"
-  },
-  "pine_trees": {
-    "name": "Pine Trees",
-    "author": "Quaternius",
-    "license": "CC0",
-    "page": "https://poly.pizza/m/oYtDty0fR6",
-    "url": "https://static.poly.pizza/1d499f8b-5a1b-4966-9a35-10c0d3841e91.glb"
-  },
-  "pine_a": {
-    "name": "Pine",
-    "author": "Quaternius",
-    "license": "CC0",
-    "page": "https://poly.pizza/m/igSu0cPoBz",
-    "url": "https://static.poly.pizza/712aaefa-ae7f-4cb3-8834-a1b8860df3b2.glb"
-  },
   "pine_b": {
     "name": "Pine Trees",
     "author": "Quaternius",
     "license": "CC0",
     "page": "https://poly.pizza/m/w8ZaiYjK8C",
     "url": "https://static.poly.pizza/42a2a958-040d-4ce3-bae5-2332c1282cb5.glb"
-  },
-  "rocks_a": {
-    "name": "Rocks",
-    "author": "Quaternius",
-    "license": "CC0",
-    "page": "https://poly.pizza/m/OQvi8PIZ40",
-    "url": "https://static.poly.pizza/c6f65def-08c5-4c81-b17f-f37b171ad911.glb"
   },
   "rocks_b": {
     "name": "Rocks",
@@ -174,53 +83,11 @@
     "page": "https://poly.pizza/m/U1ymDy8tbY",
     "url": "https://static.poly.pizza/af83abca-9b41-4229-9652-e336a5f5eaba.glb"
   },
-  "mech_a": {
-    "name": "Mech",
-    "author": "Quaternius",
-    "license": "CC0",
-    "page": "https://poly.pizza/m/o3Ps8z8ByP",
-    "url": "https://static.poly.pizza/a242e73b-6a40-4bd9-bfa9-ed1d8e49ea21.glb"
-  },
-  "mech_b": {
-    "name": "Mech",
-    "author": "Quaternius",
-    "license": "CC0",
-    "page": "https://poly.pizza/m/D5wW2jDO42",
-    "url": "https://static.poly.pizza/750173d2-53aa-4318-95dc-5f8e6d2dcad2.glb"
-  },
-  "mech_c": {
-    "name": "Mech",
-    "author": "Quaternius",
-    "license": "CC0",
-    "page": "https://poly.pizza/m/tLs9mFVCSU",
-    "url": "https://static.poly.pizza/6f884100-f3e8-4302-b74a-10965c14956a.glb"
-  },
-  "mech_d": {
-    "name": "Mech",
-    "author": "Quaternius",
-    "license": "CC0",
-    "page": "https://poly.pizza/m/4UvIHxnoSR",
-    "url": "https://static.poly.pizza/dab7180d-5393-4cb1-aa8f-b56154b0d724.glb"
-  },
-  "character_anim": {
-    "name": "Character Animated",
-    "author": "Quaternius",
-    "license": "CC0",
-    "page": "https://poly.pizza/m/DgOCW9ZCRJ",
-    "url": "https://static.poly.pizza/1a8a9d55-9aa9-43c4-a031-d926e251d80a.glb"
-  },
   "spiky_blob": {
     "name": "Green Spiky Blob",
     "author": "Quaternius",
     "license": "CC0",
     "page": "https://poly.pizza/m/IoWG5F9WUc",
     "url": "https://static.poly.pizza/cd25a048-719e-4ec4-bbf5-a266776fe129.glb"
-  },
-  "slime_enemy": {
-    "name": "Slime Enemy",
-    "author": "Quaternius",
-    "license": "CC0",
-    "page": "https://poly.pizza/m/eSLKTsbl7F",
-    "url": "https://static.poly.pizza/93e6c3e3-75f8-441f-86d0-b223f7829005.glb"
   }
 }
