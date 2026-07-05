@@ -10,7 +10,8 @@ export interface MechView {
   root: THREE.Group;
   parts: Record<string, THREE.Group>;
   chassis: string;
-  recoil(slot: string): void;
+  recoil(slot: string, weapon?: string): void;
+  reloadAnim(slot: string, durS: number): void;
   sync(m: MechState, walkPhase: number): void;
 }
 
@@ -142,9 +143,16 @@ export function buildMech(chassis = 'workhorse'): MechView {
   root.add(smoke);
 
   const recoilT: Record<string, number> = { L: 0, R: 0, S: 0 };
-  function recoil(slot: string): void {
+  const sawT: Record<string, number> = { L: 0, R: 0 };
+  const reloadAnimT: Record<string, { t: number; max: number }> = {};
+  function recoil(slot: string, weapon?: string): void {
+    if (weapon === 'ripper_saw' && slot in sawT) { sawT[slot] = 1; return; } // swing, not kick
     if (slot in recoilT) recoilT[slot] = 1;
   }
+  function reloadAnim(slot: string, durS: number): void {
+    if (slot === 'L' || slot === 'R') reloadAnimT[slot] = { t: durS, max: durS };
+  }
+  let deathT = -1; // seconds since destruction; -1 = alive
 
   const damageTint = new THREE.Color();
   let lastT = performance.now();
@@ -169,15 +177,54 @@ export function buildMech(chassis = 'workhorse'): MechView {
     // subtle cab sway with the gait
     cab.rotation.z = crawling ? 0.1 : Math.sin(walkPhase) * 0.03;
     cab.rotation.x = crawling ? 0 : Math.abs(Math.cos(walkPhase)) * 0.02;
-    root.visible = !m.destroyed;
+    if (m.destroyed) {
+      if (deathT < 0) deathT = 0;
+      deathT += dt;
+      const k = Math.min(1, deathT / 1.1);
+      const ease = 1 - (1 - k) * (1 - k); // ease-out fall
+      root.rotation.z = ease * 1.25;
+      root.rotation.x = ease * 0.15;
+      root.position.y = terrainHeight(m.pos.x, m.pos.z) + (1 - ease) * 0.1 - ease * 1.1;
+      root.visible = true;
+      smoke.visible = true;
+      smoke.position.set(0, 6.6 + dy, 0);
+      smoke.scale.setScalar(1.6);
+      return; // frozen wreck — skip gait/recoil overrides
+    }
+    deathT = -1;
+    root.visible = true;
+    root.rotation.z = 0; // clear any wreck tilt after a claim/rebuild revival
 
-    // arm recoil kick
+    // arm recoil kick / saw swing / reload dip (§13 anim tier)
     for (const key of ['L', 'R'] as const) {
       recoilT[key] = Math.max(0, recoilT[key]! - dt * 6);
+      sawT[key] = Math.max(0, sawT[key]! - dt * 2.2);
       const inner = armInner[key]!;
       const k = recoilT[key]!;
       inner.position.z = -k * 0.35;
       inner.rotation.x = -k * 0.06;
+      inner.rotation.y = 0;
+      const sw = sawT[key]!;
+      if (sw > 0) {
+        // horizontal rip: arm sweeps across while the saw bites
+        inner.rotation.y = Math.sin((1 - sw) * Math.PI * 2) * 0.45 * sw * (key === 'L' ? 1 : -1);
+        inner.position.z = 0.5 * sw; // lunge the saw forward
+      }
+      const ra = reloadAnimT[key];
+      if (ra) {
+        ra.t -= dt;
+        if (ra.t <= 0) delete reloadAnimT[key];
+        else {
+          const p = 1 - ra.t / ra.max; // 0..1 over the reload
+          const dip = Math.sin(p * Math.PI); // down and back up
+          inner.rotation.x += dip * 0.85;    // barrel drops toward the ground
+          inner.position.y = -dip * 0.4;
+          // mag-slap beat at 70%
+          if (p > 0.68 && p < 0.78) inner.position.z = -0.2;
+        }
+      } else {
+        inner.position.y = 0;
+      }
     }
 
     // §4.1 visual damage states at 100/60/25%: tint darkens, sparks below 60, smoke at low cab
@@ -207,7 +254,7 @@ export function buildMech(chassis = 'workhorse'): MechView {
     }
   }
 
-  return { root, parts, chassis, recoil, sync };
+  return { root, parts, chassis, recoil, reloadAnim, sync };
 }
 
 export function buildPilot(): { root: THREE.Group; sync(state: GameState, walkPhase: number): void } {

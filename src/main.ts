@@ -187,9 +187,11 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
             console.log(ev['msg']);
             break;
           case 'dismount':
+            gfx.rig.mountBeat();
             hud.say('On foot. Watch yourself.');
             break;
           case 'mount':
+            gfx.rig.mountBeat();
             hud.say('Mounted up.');
             break;
           case 'hitStop':

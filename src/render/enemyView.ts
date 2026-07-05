@@ -122,6 +122,7 @@ export class EnemyView {
   private dummy = new THREE.Object3D();
   private color = new THREE.Color();
   private pulses = new Map<number, number>(); // id → time the lunge pulse started
+  private deaths = new Map<number, number>(); // id → time first seen dead (fall-over anim)
 
   attackPulse(id: number): void {
     this.pulses.set(id, performance.now());
@@ -182,8 +183,16 @@ export class EnemyView {
       this.dummy.position.set(e.pos.x, groundY, e.pos.z);
       this.dummy.rotation.set(0, e.yaw, 0);
       if (e.dead) {
-        this.dummy.scale.set(1.15, 0.28, 1.15); // squashed corpse
-        this.dummy.rotation.z = 0.4;
+        // fall-over death (§13): tip sideways with an ease-out, slight bounce, settle low
+        let t0 = this.deaths.get(e.id);
+        if (t0 === undefined) { t0 = performance.now(); this.deaths.set(e.id, t0); }
+        const k = Math.min(1, (performance.now() - t0) / 480);
+        const ease = 1 - (1 - k) * (1 - k);
+        const dir = (e.id % 2 === 0 ? 1 : -1);
+        this.dummy.rotation.z = dir * 1.45 * ease;
+        this.dummy.rotation.x = 0.12 * ease;
+        this.dummy.position.y = groundY + Math.sin(Math.min(1, k * 1.15) * Math.PI) * 0.35 * (1 - k) - ease * 0.15;
+        this.dummy.scale.set(1, Math.max(0.75, 1 - ease * 0.25), 1);
       } else if (e.crawling) {
         this.dummy.scale.set(1, 0.55, 1); // dragging low
         this.dummy.position.y = groundY + Math.sin(timeS * 6 + e.id) * 0.05;
@@ -231,6 +240,10 @@ export class EnemyView {
         if (e.kind === 'spitter' && e.sacHp === 0) this.color.multiplyScalar(0.7);
       }
       mesh.setColorAt(i, this.color);
+    }
+    if (this.deaths.size > 0) {
+      const liveIds = new Set(state.enemies.map((e) => e.id));
+      for (const id of this.deaths.keys()) if (!liveIds.has(id)) this.deaths.delete(id);
     }
     for (const [kind, mesh] of Object.entries(this.meshes)) {
       mesh.count = counts[kind]!;

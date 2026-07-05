@@ -9,6 +9,9 @@ const C = DATA.world.camera;
 export class CameraRig {
   camera: THREE.PerspectiveCamera;
   baseFov = C.fovDeg; // settings FOV slider overrides (§14 expectation)
+  private mountT = 0; // >0: cockpit-climb camera swoop (G12b)
+
+  mountBeat(): void { this.mountT = 0.7; }
   yaw = 0;
   pitch = -0.12;
   shoulderRight = true;
@@ -61,7 +64,12 @@ export class CameraRig {
     const mech = state.player.mode === 'mech';
     const target = mech ? state.mech.pos : state.pilot.pos;
     const headY = mech ? 5.2 : 1.6;
-    const boom = this.cinematic ? 26 : aiming ? C.boomAimM : mech ? C.boomMechM : C.boomFootM;
+    let boom = this.cinematic ? 26 : aiming ? C.boomAimM : mech ? C.boomMechM : C.boomFootM;
+    if (this.mountT > 0) {
+      this.mountT = Math.max(0, this.mountT - dt);
+      const k = this.mountT / 0.7; // 1 → 0
+      boom *= 1 - 0.72 * k * k;    // start tight on the cockpit, ease back out
+    }
     const side = (this.shoulderRight ? 1 : -1) * (mech ? 1.6 : 0.55);
 
     const right = new THREE.Vector3(-Math.cos(this.yaw), 0, Math.sin(this.yaw)).multiplyScalar(side); // fwd×up

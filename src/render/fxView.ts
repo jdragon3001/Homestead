@@ -23,6 +23,11 @@ export class FxView {
   private tracerMat = new THREE.MeshBasicMaterial({ color: 0xffd27a });
   private ichorMat = new THREE.MeshBasicMaterial({ color: 0x3f7a2a, transparent: true, opacity: 0.85, depthWrite: false });
   private acidMat = new THREE.MeshBasicMaterial({ color: 0x59e84c, transparent: true, opacity: 0.5, depthWrite: false });
+  private projMesh: THREE.InstancedMesh;
+  private projColor = new THREE.Color();
+  private projDummy = new THREE.Object3D();
+  private muzzleLight: THREE.PointLight;
+  private muzzleT = 0;
 
   constructor(private scene: THREE.Scene) {
     // decal pool (§1.3 cap, oldest-first reuse)
@@ -43,6 +48,18 @@ export class FxView {
     );
     this.flame.visible = false;
     scene.add(this.flame);
+    // in-flight ordnance (grenades, globs, missiles, mortar shells) — §13 'visible ordnance'
+    this.projMesh = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.28, 8, 6),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+      160,
+    );
+    this.projMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.projMesh.count = 0;
+    this.projMesh.frustumCulled = false;
+    scene.add(this.projMesh);
+    this.muzzleLight = new THREE.PointLight(0xffc26a, 0, 30);
+    scene.add(this.muzzleLight);
   }
 
   handleEvent(e: SimEvent, state: GameState): void {
@@ -61,6 +78,9 @@ export class FxView {
         fl.position.set(x + Math.sin(yaw) * 2, terrainHeight(x, z) + 4.5, z + Math.cos(yaw) * 2);
         this.scene.add(fl);
         this.flashes.push({ mesh: fl, t: V.muzzleFlashS, max: V.muzzleFlashS });
+        // muzzle light pop (night pop especially)
+        this.muzzleLight.position.copy(fl.position);
+        this.muzzleT = 0.06;
         break;
       }
       case 'flame': {
@@ -123,6 +143,32 @@ export class FxView {
     }
     this.flameT -= dt;
     this.flame.visible = this.flameT > 0;
+    this.muzzleT -= dt;
+    this.muzzleLight.intensity = this.muzzleT > 0 ? 60 : 0;
+
+    // mirror live projectiles (grenade/glob/missile/mortar have real flight time)
+    let pi = 0;
+    for (const pr of state.projectiles) {
+      if (pi >= 160) break;
+      const w = pr.weapon;
+      // hitscan-style rounds already show as tracers; only draw the lobbed/guided stuff
+      if (w === 'autocannon' || w === 'minigun' || w === 'pilot_shotgun' || w === 'scatter_cannon') continue;
+      this.projDummy.position.set(pr.x, pr.y, pr.z);
+      const big = w === 'mortar' || w === 'missile_rack';
+      this.projDummy.scale.setScalar(big ? 1.5 : 1);
+      this.projDummy.updateMatrix();
+      this.projMesh.setMatrixAt(pi, this.projDummy.matrix);
+      this.projColor.set(
+        w === 'spitter_glob' ? 0x6cff4c
+        : w === 'missile_rack' ? 0xffd27a
+        : w === 'mortar' ? 0x8a8a8a
+        : 0x4a4a3a); // grenades
+      this.projMesh.setColorAt(pi, this.projColor);
+      pi++;
+    }
+    this.projMesh.count = pi;
+    this.projMesh.instanceMatrix.needsUpdate = true;
+    if (this.projMesh.instanceColor) this.projMesh.instanceColor.needsUpdate = true;
 
     // acid pools mirror sim state
     const seen = new Set<number>();

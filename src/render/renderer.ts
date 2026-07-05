@@ -105,8 +105,17 @@ export class GameRenderer {
       switch (e.type) {
         case 'shot':
           this.rig.addTrauma((e['recoil'] as number) * V.traumaPerShotMult * 3);
-          this.mechView.recoil(e['arm'] as string);
+          this.mechView.recoil(e['arm'] as string, e['weapon'] as string);
           break;
+        case 'reloadStart': {
+          const slot = e['slot'] as string;
+          const wid = slot === 'L' ? state.mech.weapons.L.id : slot === 'R' ? state.mech.weapons.R.id : null;
+          if (wid) {
+            const def = DATA.weapons[wid as keyof typeof DATA.weapons] as { reloadS?: number };
+            this.mechView.reloadAnim(slot, def.reloadS ?? 2);
+          }
+          break;
+        }
         case 'enemyAttack':
           this.enemyView.attackPulse(e['id'] as number);
           break;
