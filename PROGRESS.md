@@ -227,3 +227,22 @@ save→resume error-free · autotest all 6 scenarios PASS.
   PASS after re-tuning (ally dps ~80% curve, shrieker talon swoop, M4 survival band
   N16–42 — proxy bots die organically N30–33 in the Big One era); 90 Vitest specs;
   zero-error cold start; docs refreshed.
+
+## G12 — polish & expectations pass (this session)
+
+- G12a: ESC pause menu (day freeze / night keeps running + warning), keybind
+  remapping w/ swap-on-conflict, invert-Y, FOV 45–70, music/SFX/master splits,
+  H controls card, M fullscreen tac map (shared drawTacMap w/ the suite).
+- G12b: reload arm-dip + mag-slap, saw rip sweep, vermin fall-over deaths, mech
+  wreck falls + stays, cockpit-climb camera swoop, in-flight ordnance rendered
+  (was invisible), muzzle light pop.
+- G12c: gait-synced footsteps by chassis weight, wind gust LFO bed, cattle moos,
+  UI clicks, machinery/harvest/repair/register sounds, throttled siege thumps.
+- G12d: deterministic kill knockback + explosion shove, breakable fence pieces,
+  §13 building damage states (scars → tint + boards, player farm only).
+- G12e: mech greebles (antenna/beacon/vents/seams/hitch/pistons/cleats), vermin
+  stick legs + waddle gait on all instanced kinds.
+- G12f verified: 90 tests green, smoke determinism PASS post-knockback,
+  night10combat + fullrun PASS (band N16–42 holds), 120fps w/ 300 legged
+  vermin, night-runs-behind-pause + hot-swap-under-horde live-checked, zero
+  console errors, prod build clean.

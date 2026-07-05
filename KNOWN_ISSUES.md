@@ -17,7 +17,7 @@ Simplifications shipped consciously (tagged //SIMPLIFIED where relevant) + open 
 - **Terrain is flat**; ridge/hills are set dressing outside play space. Road +15% works.
 - **Harvest allowed any day once mature** (Day 6 is flavored as harvest day; strict
   D6-only would strand crops maturing on D7).
-- **Structures don't take damage states** (§13 cosmetic damage on barns/farmhouse not in);
+- ~~Structures don't take damage states~~ RESOLVED G12d: scars → tint + boarded-up planks;
   bunker door HP is fully implemented.
 
 ## Rough edges
