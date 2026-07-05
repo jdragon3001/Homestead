@@ -23,24 +23,47 @@ function loadGltf(name: string): Promise<GLTF> {
   return p;
 }
 
-// --- texture sampling: draw once to a small canvas, read pixels, sample per vertex UV
-const texSamples = new Map<THREE.Texture, { data: Uint8ClampedArray; w: number; h: number } | null>();
+// --- texture sampling: read pixels once, sample per vertex UV.
+// Uses a WebGL framebuffer readback (NOT canvas2d): Quaternius gradient atlases keep
+// meaningful RGB in fully-transparent texels, and canvas2d premultiplies that to black.
+const texSamples = new Map<THREE.Texture, { data: Uint8Array | Uint8ClampedArray; w: number; h: number } | null>();
 
-function textureSampler(tex: THREE.Texture): { data: Uint8ClampedArray; w: number; h: number } | null {
+function textureSampler(tex: THREE.Texture): { data: Uint8Array | Uint8ClampedArray; w: number; h: number } | null {
   if (texSamples.has(tex)) return texSamples.get(tex)!;
-  let out: { data: Uint8ClampedArray; w: number; h: number } | null = null;
+  let out: { data: Uint8Array | Uint8ClampedArray; w: number; h: number } | null = null;
+  const img = tex.image as TexImageSource & { width: number; height: number };
   try {
-    const img = tex.image as CanvasImageSource & { width: number; height: number };
-    const w = Math.min(128, img.width || 128);
-    const h = Math.min(128, img.height || 128);
+    const w = img.width, h = img.height;
     const cv = document.createElement('canvas');
     cv.width = w;
     cv.height = h;
-    const ctx = cv.getContext('2d', { willReadFrequently: true })!;
-    ctx.drawImage(img, 0, 0, w, h);
-    out = { data: ctx.getImageData(0, 0, w, h).data, w, h };
+    const gl = cv.getContext('webgl');
+    if (!gl) throw new Error('no webgl');
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    const fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    const data = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    out = { data, w, h };
   } catch {
-    out = null; // sampling is cosmetic; fall back to baseColor
+    // canvas2d fallback (premultiplied — fine for opaque textures)
+    try {
+      const w = Math.min(256, img.width || 256);
+      const h = Math.min(256, img.height || 256);
+      const cv = document.createElement('canvas');
+      cv.width = w;
+      cv.height = h;
+      const ctx = cv.getContext('2d', { willReadFrequently: true })!;
+      ctx.drawImage(img as CanvasImageSource, 0, 0, w, h);
+      out = { data: ctx.getImageData(0, 0, w, h).data, w, h };
+    } catch {
+      out = null; // sampling is cosmetic; fall back to baseColor
+    }
   }
   texSamples.set(tex, out);
   return out;
@@ -149,24 +172,33 @@ function bakeColors(g: THREE.BufferGeometry, mat: THREE.MeshStandardMaterial, ti
   const uv = g.getAttribute('uv') as THREE.BufferAttribute | undefined;
   const base = new THREE.Color(mat?.color ?? 0xffffff).multiply(tint);
   const smp = !keepAtlas && mat?.map && uv ? textureSampler(mat.map) : null;
-  for (let i = 0; i < n; i++) {
+  // sample at TRIANGLE CENTROIDS (geometry is non-indexed): low-poly atlases map faces
+  // to flat patches (centroid = same texel as the corners), while Quaternius foliage
+  // spans the whole gradient per face (corner texels are blank — the interior is the
+  // real color). Flat per-face color is exactly right for the toon look either way.
+  for (let i = 0; i < n; i += 3) {
     let r = base.r, gg = base.g, b = base.b;
     if (smp && uv) {
-      const u = uv.getX(i) - Math.floor(uv.getX(i));
-      const v = uv.getY(i) - Math.floor(uv.getY(i));
+      const cu = (uv.getX(i) + uv.getX(i + 1) + uv.getX(i + 2)) / 3;
+      const cv = (uv.getY(i) + uv.getY(i + 1) + uv.getY(i + 2)) / 3;
+      const u = cu - Math.floor(cu);
+      const v = cv - Math.floor(cv);
       const px = (Math.min(smp.h - 1, Math.floor(v * smp.h)) * smp.w + Math.min(smp.w - 1, Math.floor(u * smp.w))) * 4;
       r *= SRGB_TO_LINEAR(smp.data[px]! / 255);
       gg *= SRGB_TO_LINEAR(smp.data[px + 1]! / 255);
       b *= SRGB_TO_LINEAR(smp.data[px + 2]! / 255);
     }
-    if (existing) {
-      r *= existing.getX(i);
-      gg *= existing.getY(i);
-      b *= existing.getZ(i);
+    for (let k = 0; k < 3 && i + k < n; k++) {
+      let vr = r, vg = gg, vb = b;
+      if (existing) {
+        vr *= existing.getX(i + k);
+        vg *= existing.getY(i + k);
+        vb *= existing.getZ(i + k);
+      }
+      col[(i + k) * 3] = vr;
+      col[(i + k) * 3 + 1] = vg;
+      col[(i + k) * 3 + 2] = vb;
     }
-    col[i * 3] = r;
-    col[i * 3 + 1] = gg;
-    col[i * 3 + 2] = b;
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
 }

@@ -5,6 +5,7 @@ import type { GameState } from '../sim/state';
 import { toon, toonRamp } from './toon';
 import { mergeGeos } from './enemyView';
 import { loadSkinned, findClip, type SkinnedModel } from './models';
+import { slab } from './mechView';
 
 const MAX_PLANTS = 4 * 8 * 8 + 16;
 
@@ -138,34 +139,59 @@ export class FarmView {
     this.cattle.castShadow = true;
     scene.add(this.cattle);
 
-    // freighter: heavy hull hovering over the depot pad on freighter day
+    // freighter: chamfered heavy hauler hovering over the depot pad (same armor
+    // language as the mech — rounded slabs, layered plates, visible engine pods)
     this.freighter = new THREE.Group();
-    const hull = new THREE.Mesh(new THREE.BoxGeometry(22, 8, 14), toon(0x6a7078));
+    const hull = slab(22, 7.5, 14, 0x6a7078);
     hull.position.y = 8;
-    hull.castShadow = true;
-    const nose = new THREE.Mesh(new THREE.BoxGeometry(8, 5, 5), toon(0x7d858e));
-    nose.position.set(0, 8, 9);
-    const bridge = new THREE.Mesh(new THREE.BoxGeometry(6, 2.4, 3), toon(0x9aa3ab));
+    const hullPlate = slab(18, 5.5, 1.2, 0x596068);
+    hullPlate.position.set(0, 8, 7.2);
+    const nose = slab(9, 5, 6, 0x7d858e);
+    nose.position.set(0, 7.6, 10.5);
+    const chin = slab(6, 2.2, 3.2, 0x4a5058);
+    chin.position.set(0, 5.2, 11.5);
+    const bridge = slab(6.5, 2.6, 3.4, 0x9aa3ab);
     bridge.position.set(0, 13, 4);
-    const bridgeGlass = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 1.4), new THREE.MeshBasicMaterial({ color: 0x8fd8e8 }));
-    bridgeGlass.position.set(0, 13, 5.55);
-    const belly = new THREE.Mesh(new THREE.BoxGeometry(14, 3, 9), toon(0x4a5058));
-    belly.position.y = 3.5;
+    const bridgeGlass = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 1.5), new THREE.MeshBasicMaterial({ color: 0x9fe0f0 }));
+    bridgeGlass.position.set(0, 13.1, 5.75);
+    const belly = slab(15, 3.2, 9.5, 0x4a5058);
+    belly.position.y = 3.6;
+    // cargo containers lashed to the rear deck
+    for (const [cx, cz, ch, ccol] of [[-4.5, -3.5, 2.2, 0xa8543a], [0, -4.2, 2.6, 0x5a7a52], [4.6, -3.2, 2.0, 0xb08a4a]] as const) {
+      const box = slab(4.2, ch, 4.6, ccol);
+      box.position.set(cx, 11.75 + ch / 2 + 0.1, cz);
+      this.freighter.add(box);
+    }
+    // engine pods: side drums w/ intake rings
+    for (const px of [-12.2, 12.2]) {
+      const podGeo = new THREE.CylinderGeometry(2.1, 2.1, 7.5, 12);
+      const pod = new THREE.Mesh(podGeo, toon(0x596068));
+      pod.rotation.x = Math.PI / 2;
+      pod.position.set(px, 7.2, -1);
+      pod.castShadow = true;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(2.15, 0.28, 8, 16), toon(0x3c4046));
+      ring.position.set(px, 7.2, 2.8);
+      const glowCone = new THREE.Mesh(new THREE.ConeGeometry(1.5, 2.2, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 1.3, 2.2), transparent: true, opacity: 0.75 }));
+      glowCone.rotation.x = Math.PI / 2;
+      glowCone.position.set(px, 7.2, -5.6);
+      glowCone.name = 'thruster';
+      this.freighter.add(pod, ring, glowCone);
+    }
     const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.6, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffb02a }));
-    beacon.position.set(0, 13, 0);
+    beacon.position.set(0, 14.6, 4);
     beacon.name = 'beacon';
-    const thrusterMat = new THREE.MeshBasicMaterial({ color: 0x7ac8ff, transparent: true, opacity: 0.7 });
-    for (const [tx, tz] of [[-9, -5], [9, -5], [-9, 5], [9, 5]] as const) {
+    const thrusterMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 1.4, 2.4), transparent: true, opacity: 0.7 });
+    for (const [tx, tz] of [[-8, -4.5], [8, -4.5], [-8, 4.5], [8, 4.5]] as const) {
       const t = new THREE.Mesh(new THREE.ConeGeometry(1.1, 2.6, 8), thrusterMat);
       t.rotation.x = Math.PI;
-      t.position.set(tx, 3.2, tz);
+      t.position.set(tx, 2.6, tz);
       t.name = 'thruster';
       this.freighter.add(t);
     }
     // stenciled hull stripe
-    const stripe = new THREE.Mesh(new THREE.PlaneGeometry(20, 1.6), new THREE.MeshBasicMaterial({ color: 0xd8b04a }));
-    stripe.position.set(0, 8, 7.05);
-    this.freighter.add(hull, nose, bridge, bridgeGlass, belly, beacon, stripe);
+    const stripe = new THREE.Mesh(new THREE.PlaneGeometry(19, 1.5), new THREE.MeshBasicMaterial({ color: 0xd8b04a }));
+    stripe.position.set(0, 8.2, 7.85);
+    this.freighter.add(hull, hullPlate, nose, chin, bridge, bridgeGlass, belly, beacon, stripe);
     this.freighter.position.set(DATA.world.depot.x, 0, DATA.world.depot.z);
     this.freighter.visible = false;
     scene.add(this.freighter);
@@ -304,11 +330,38 @@ export class FarmView {
     // sprinklers
     while (this.sprinklers.length < state.sprinklers.length) {
       const g = new THREE.Group();
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.6, 6), toon(0x8d9296));
-      pole.position.y = 0.8;
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), toon(0x4a8ad8));
-      head.position.y = 1.7;
-      g.add(pole, head);
+      // farm impact sprinkler: tripod base, riser pipe, valve wheel, spinning T-head
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.42, 0.3, 8), toon(0x5a6068));
+      base.position.y = 0.15;
+      for (let li = 0; li < 3; li++) {
+        const legA = (li / 3) * Math.PI * 2;
+        const tleg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.9, 5), toon(0x4a5058));
+        tleg.position.set(Math.cos(legA) * 0.38, 0.35, Math.sin(legA) * 0.38);
+        tleg.rotation.z = Math.cos(legA) * 0.55;
+        tleg.rotation.x = -Math.sin(legA) * 0.55;
+        g.add(tleg);
+      }
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 1.5, 8), toon(0x8d9296));
+      pole.position.y = 0.95;
+      const valve = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.045, 6, 12), toon(0xb03a30));
+      valve.rotation.x = Math.PI / 2;
+      valve.position.y = 0.85;
+      const headHub = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.28, 8), toon(0x4a8ad8));
+      headHub.position.y = 1.78;
+      const headArms = new THREE.Group();
+      headArms.name = 'head';
+      const armGeo = new THREE.CylinderGeometry(0.045, 0.045, 1.15, 5);
+      armGeo.rotateZ(Math.PI / 2);
+      const armMesh = new THREE.Mesh(armGeo, toon(0x4a8ad8));
+      const nozL = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.16, 5), toon(0x2f6ea8));
+      nozL.rotation.z = -Math.PI / 2;
+      nozL.position.set(0.62, 0.06, 0);
+      const nozR = nozL.clone();
+      nozR.rotation.z = Math.PI / 2;
+      nozR.position.x = -0.62;
+      headArms.add(armMesh, nozL, nozR);
+      headArms.position.y = 1.92;
+      g.add(base, pole, valve, headHub, headArms);
       this.scene.add(g);
       this.sprinklers.push(g);
     }
@@ -515,6 +568,8 @@ export class FarmView {
         }
         spray.visible = !!sp && !sp.destroyed;
         spray.rotation.y = performance.now() / 400;
+        const head = g.getObjectByName('head');
+        if (head) head.rotation.y = spray.visible ? performance.now() / 400 : 0;
       }
     } else {
       for (const g of this.sprinklers) {

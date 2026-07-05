@@ -30,6 +30,24 @@ const prnd = () => { prSeed = (prSeed * 1664525 + 1013904223) >>> 0; return prSe
 
 interface Placement { m: THREE.Matrix4; c: THREE.Color }
 
+/** Replace a single placeholder prop with a baked model once it streams in. */
+function swapProp(parent: THREE.Object3D, old: THREE.Object3D, bake: Promise<import('./models').BakedModel>, yaw = 0, floorY = 0): void {
+  bake
+    .then(({ geo, map }) => {
+      const mesh = new THREE.Mesh(geo, new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp(), vertexColors: true, map }));
+      mesh.castShadow = mesh.receiveShadow = true;
+      // baked props are floored at y=0; placeholders were center-positioned
+      mesh.position.set(old.position.x, floorY, old.position.z);
+      mesh.rotation.y = yaw;
+      parent.remove(old);
+      parent.add(mesh);
+    })
+    .catch((err: unknown) => console.warn('prop model swap failed, placeholder stays', err));
+}
+
+let hayBake: Promise<import('./models').BakedModel> | null = null;
+const hayModel = (): Promise<import('./models').BakedModel> => (hayBake ??= bakeGeo('hay', { height: 1.5, colorScale: 1.25 }));
+
 /** Replace procedural scatter with baked CC0 model variants once they stream in.
  *  Placements (matrix + light-cast color) are reused; variant = index round-robin. */
 function swapInScatter(
@@ -137,7 +155,7 @@ function farmCompound(g: THREE.Group, fx: number, fz: number, interactive: boole
   for (let pz = -fh / 2 + 5; pz <= fh / 2 - 5; pz += 5) {
     for (const px of [-fw / 2, fw / 2]) fence.add(post(postGeo, railMat, fx + 55 + px, fz - 25 + pz));
   }
-  // hay bales
+  // hay bales (CC0 model streams in over the cylinder placeholders)
   const hay = toon(0xd8b04a);
   for (let i = 0; i < 3; i++) {
     const bale = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 1.6, 10), hay);
@@ -145,6 +163,7 @@ function farmCompound(g: THREE.Group, fx: number, fz: number, interactive: boole
     bale.position.set(fx - 28 + i * 3.1, 1.1, fz - 10 - (i % 2) * 2.5);
     bale.castShadow = true;
     g.add(bale);
+    swapProp(g, bale, hayModel(), i * 1.1 + fx * 0.01);
   }
   for (const o of [house, roof, barn, barnRoof, silo]) o.userData['camCollider'] = true;
   // §13: boarded-up damage dressing (hidden until buildingScars ≥ 5)
@@ -299,6 +318,7 @@ function farmCompound(g: THREE.Group, fx: number, fz: number, interactive: boole
   bale2.rotation.z = Math.PI / 2;
   bale2.position.set(fx - 26.5, 3.1, fz - 11.2);
   bale2.castShadow = true;
+  swapProp(g, bale2, hayModel(), 0.7 + fz * 0.01, 2.2); // stacked on the pile
   const trough = box(toon(0x7a5a3a), 4, 0.6, 1.2, fx + 55, 0.35, fz - 25);
   g.add(house, roof, porch, barn, barnRoof, doorFrame, doorDark, trimX, trimX2, silo, cap, hatch, stripe, fence,
     chimney, frontDoor, loft, ridge, lantern, ladder, chute, bale2, trough);
@@ -398,10 +418,15 @@ function scatterProps(g: THREE.Group): void {
   }
   trunks.count = can1.count = can2.count = can3.count = placed;
   g.add(trunks, can1, can2, can3);
-  // stylized pine variants (Quaternius, CC0) take over from the cone pines
-  swapInScatter(g, [trunks, can1, can2, can3], treePlacements,
-    [1, 2, 3, 4, 5].map((i) => bakeGeo('pine_b', { height: 14, node: `PineTree_${i}` })),
-    { lightCast: 0.25 });
+  // full-canopy tree mix (Quaternius, CC0): stylized pine + broadleaf + birch —
+  // brightened on bake so the valley reads lush, not muddy
+  swapInScatter(g, [trunks, can1, can2, can3], treePlacements, [
+    bakeGeo('pine_c', { height: 13, colorScale: 1.3 }),
+    bakeGeo('trees_group', { height: 11.5, node: 'NormalTree_5', colorScale: 1.3 }),
+    bakeGeo('trees_group', { height: 13, node: 'NormalTree_4', colorScale: 1.3 }),
+    bakeGeo('trees_group', { height: 12, node: 'NormalTree_2', colorScale: 1.3 }),
+    bakeGeo('trees_group', { height: 13.5, node: 'NormalTree_3', colorScale: 1.3 }),
+  ], { lightCast: 0.12 });
 
   // grass tufts: 3 thin crossed cones merged, ~4500 instances, hue matches terrain patches
   const blade = () => {
@@ -417,6 +442,7 @@ function scatterProps(g: THREE.Group): void {
   const tufts = new THREE.InstancedMesh(tuftGeo, toon(0xffffff), TUFTS);
   tufts.receiveShadow = true;
   const gGrass = new THREE.Color(0x67a355), gDry = new THREE.Color(0x93a656);
+  const tuftPlacements: Placement[] = [];
   let tp = 0; guard = 0;
   while (tp < TUFTS && guard++ < 20000) {
     const a = prnd() * Math.PI * 2;
@@ -431,10 +457,15 @@ function scatterProps(g: THREE.Group): void {
     const n = 0.5 + 0.5 * Math.sin(x * 0.043 + z * 0.037) * Math.sin(x * 0.019 - z * 0.027);
     col.copy(gGrass).lerp(gDry, n * 0.6).multiplyScalar(0.72 + prnd() * 0.2);
     tufts.setColorAt(tp, col);
+    tuftPlacements.push({ m: m4.clone(), c: col.clone() });
     tp++;
   }
   tufts.count = tp;
   g.add(tufts);
+  // real grass clumps (terrain-hue cast keeps the patchwork variation)
+  swapInScatter(g, [tufts], tuftPlacements,
+    [bakeGeo('grass', { height: 0.55, node: 'Grass_Small', colorScale: 1.15 })],
+    { lightCast: 0.5, castShadow: false });
 
   // wildflowers: stem + colored head, sparse pops of color
   const stem = new THREE.CylinderGeometry(0.035, 0.035, 0.55, 4);
@@ -445,6 +476,7 @@ function scatterProps(g: THREE.Group): void {
   const FLOWERS = 700;
   const flowers = new THREE.InstancedMesh(flowerGeo, toon(0xffffff), FLOWERS);
   const petals = [0xf2e6b8, 0xe8b8d8, 0xd8e8f8, 0xf0d060, 0xc8a8e8];
+  const flowerPlacements: Placement[] = [];
   let fp = 0; guard = 0;
   while (fp < FLOWERS && guard++ < 6000) {
     const a = prnd() * Math.PI * 2;
@@ -458,10 +490,14 @@ function scatterProps(g: THREE.Group): void {
     flowers.setMatrixAt(fp, m4);
     col.setHex(petals[Math.floor(prnd() * petals.length)]!);
     flowers.setColorAt(fp, col);
+    flowerPlacements.push({ m: m4.clone(), c: col.clone() });
     fp++;
   }
   flowers.count = fp;
   g.add(flowers);
+  swapInScatter(g, [flowers], flowerPlacements,
+    [2, 3, 4, 5].map((i) => bakeGeo('flowers', { height: 0.6, node: `Flower_${i}_Clump`, colorScale: 1.25 })),
+    { lightCast: 0.1, castShadow: false });
 
   // bushes: two fused spheres, hedge-green
   const bs1 = new THREE.SphereGeometry(0.9, 7, 5); bs1.scale(1, 0.72, 1); bs1.translate(0, 0.5, 0);
@@ -490,11 +526,11 @@ function scatterProps(g: THREE.Group): void {
   bushes.count = bp;
   g.add(bushes);
   swapInScatter(g, [bushes], bushPlacements, [
-    bakeGeo('bushes', { height: 1.3, node: 'Bush' }),
-    bakeGeo('bush_flowers', { height: 1.4 }),
-    bakeGeo('bushes', { height: 1.2, node: 'Bush_Flowers' }),
-    bakeGeo('bush_a', { height: 1.5 }),
-  ], { lightCast: 0.2 });
+    bakeGeo('bushes', { height: 1.3, node: 'Bush', colorScale: 1.5 }),
+    bakeGeo('bush_flowers', { height: 1.4, colorScale: 1.5 }),
+    bakeGeo('bushes', { height: 1.2, node: 'Bush_Flowers', colorScale: 1.5 }),
+    bakeGeo('bush_a', { height: 1.5, colorScale: 1.5 }),
+  ], { lightCast: 0.12 });
 
   // rocks
   const ROCKS = 70;

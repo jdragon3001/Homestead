@@ -56,7 +56,7 @@ function slabGeo(w: number, h: number, d: number, r?: number): THREE.BufferGeome
   }
   return geo;
 }
-function slab(w: number, h: number, d: number, color: number, r?: number): THREE.Mesh {
+export function slab(w: number, h: number, d: number, color: number, r?: number): THREE.Mesh {
   const m = new THREE.Mesh(slabGeo(w, h, d, r), toon(color));
   m.castShadow = true;
   return m;

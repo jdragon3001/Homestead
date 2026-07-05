@@ -14,6 +14,7 @@ import { FarmView } from './farmView';
 import { ArmoryView } from './armoryView';
 import type { SimEvent } from '../sim/events';
 import { DATA } from '../core/data';
+import { toonRamp } from './toon';
 
 export class GameRenderer {
   renderer: THREE.WebGLRenderer;
@@ -252,7 +253,7 @@ export class GameRenderer {
     this.mechView.setNight(state.player.mode === 'mech' && !state.mech.destroyed ? this.sky.nightAmount : 0);
     this.pilotView.sync(state, this.walkPhase);
     this.enemyView.sync(state, performance.now() / 1000);
-    // kid utility drone (§9.5)
+    // kid utility drone (§9.5) — CC-BY quadcopter model streams in over the placeholder
     if (!this.droneMesh) {
       const g = new THREE.Group();
       const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.25, 0.9), new THREE.MeshToonMaterial({ color: 0xd8d0b8 }));
@@ -264,12 +265,23 @@ export class GameRenderer {
       g.add(body);
       this.droneMesh = g;
       this.scene.add(g);
+      import('./models').then(({ bakeGeo }) => bakeGeo('drone_a', { height: 0.55, colorScale: 1.15 })).then(({ geo, map }) => {
+        const dm = this.droneMesh;
+        if (!dm) return;
+        dm.clear();
+        const mesh = new THREE.Mesh(geo, new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp(), vertexColors: true, map }));
+        mesh.castShadow = true;
+        mesh.position.y = -0.3;
+        dm.add(mesh);
+      }).catch(() => { /* placeholder stays */ });
     }
     const kd = state.kidDrone;
     this.droneMesh.visible = kd?.active === true;
     if (kd?.active) {
-      this.droneMesh.position.set(kd.pos.x, terrainHeight(kd.pos.x, kd.pos.z) + 9 + Math.sin(performance.now() / 400) * 0.4, kd.pos.z);
-      this.droneMesh.rotation.y = performance.now() / 300;
+      const t = performance.now();
+      this.droneMesh.position.set(kd.pos.x, terrainHeight(kd.pos.x, kd.pos.z) + 9 + Math.sin(t / 400) * 0.4, kd.pos.z);
+      this.droneMesh.rotation.y = t / 1600; // lazy survey turn, not a spinning top
+      this.droneMesh.rotation.z = Math.sin(t / 700) * 0.06;
     }
     this.farmView.sync(state);
     syncWorldDamage(state);

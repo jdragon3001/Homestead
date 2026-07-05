@@ -89,5 +89,47 @@
     "license": "CC0",
     "page": "https://poly.pizza/m/IoWG5F9WUc",
     "url": "https://static.poly.pizza/cd25a048-719e-4ec4-bbf5-a266776fe129.glb"
+  },
+  "trees_group": {
+    "name": "Trees",
+    "author": "Quaternius",
+    "license": "CC0",
+    "page": "https://poly.pizza/m/etFGNvsiFv",
+    "url": "https://static.poly.pizza/53a83125-e16a-4024-b8f6-1e72679c7ddf.glb"
+  },
+  "pine_c": {
+    "name": "Pine",
+    "author": "Quaternius",
+    "license": "CC0",
+    "page": "https://poly.pizza/m/Zt62gceKXZ",
+    "url": "https://static.poly.pizza/be462d46-2e48-401e-8da9-2f4d9bc9df0c.glb"
+  },
+  "grass": {
+    "name": "Grass",
+    "author": "Quaternius",
+    "license": "CC0",
+    "page": "https://poly.pizza/m/UGTOzcO3P2",
+    "url": "https://static.poly.pizza/99357ca2-6364-4990-8d4c-9bc5a1a5e859.glb"
+  },
+  "flowers": {
+    "name": "Flowers",
+    "author": "Quaternius",
+    "license": "CC0",
+    "page": "https://poly.pizza/m/NBUxHir6FJ",
+    "url": "https://static.poly.pizza/c25cb5dc-3cd3-470c-a08c-045af0c0fe3d.glb"
+  },
+  "hay": {
+    "name": "Hay",
+    "author": "Quaternius",
+    "license": "CC0",
+    "page": "https://poly.pizza/m/Yu8TOERkpw",
+    "url": "https://static.poly.pizza/8ab0043c-9a54-47b1-9b46-31b98d2f6ed8.glb"
+  },
+  "drone_a": {
+    "name": "Drone",
+    "author": "NateGazzard",
+    "license": "CC-BY",
+    "page": "https://poly.pizza/m/DNbUoMtG3H",
+    "url": "https://static.poly.pizza/4eb88feb-cb2d-46c3-980d-3e704868361c.glb"
   }
 }
