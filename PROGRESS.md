@@ -246,3 +246,27 @@ save→resume error-free · autotest all 6 scenarios PASS.
   night10combat + fullrun PASS (band N16–42 holds), 120fps w/ 300 legged
   vermin, night-runs-behind-pause + hot-swap-under-horde live-checked, zero
   console errors, prod build clean.
+
+## GFX overhaul (this session)
+
+Full stylized-graphics pass, all render-only (sim untouched, smoke PASS):
+- Foundation: ACES tone mapping, 5-band toon ramp, PCFSoft shadows w/ bias,
+  cool rim light, sky dither + horizon haze + double sun glow.
+- Terrain: 6k instanced grass tufts + 700 wildflowers + 140 bushes w/ per-
+  instance hues, 300 3-tier pines w/ canopy color variety, tinted rocks,
+  twin wheel ruts, meadow hue drift.
+- Buildings: porch roof/posts, chimney, shutters + window frames, barn
+  X-brace/hayloft/ridge cap/lantern, silo hoop bands + ladder + chute,
+  spinning windmills, stacked hay, troughs.
+- Mech: layered chest armor + accent trim, framed cockpit w/ interior seat,
+  collar + pelvis drum, side skirts, pauldrons/ball joints/elbow rings/
+  muzzle brakes, knee caps/shin guards/calf blocks/hip axles, per-chassis
+  identity (roll cage, sensor mast, blade wedge, widow eye cluster).
+- Vermin: vertex-tinted merged geos (mergeGeos grew per-part tones) —
+  mandibles, antennae, bright eyes, acid sacs, spines, tusks, dorsal ridges,
+  swept 2-segment wings, drill rings, pustules, crown spikes, horns, teeth.
+- Characters: holstein cattle (spots/ears/horns/hooves/udder), articulated
+  family NPCs w/ swinging limbs + hat variants.
+- Night: fireflies (drifting blinking points), existing stars/moon kept.
+- Verified: 90 tests, smoke determinism PASS, 120fps @ 300 sculpted vermin,
+  prod build clean, zero console errors.

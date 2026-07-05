@@ -21,6 +21,8 @@ export class Sky {
   private stars: THREE.Points;
   private starsMat: THREE.PointsMaterial;
   private clouds: THREE.Group;
+  private fireflies!: THREE.Points;
+  private firefliesMat!: THREE.PointsMaterial;
 
   constructor(private scene: THREE.Scene) {
     this.sun = new THREE.DirectionalLight(0xfff2d8, 2.6);
@@ -125,7 +127,20 @@ export class Sky {
       puff.position.set(Math.cos(a) * (500 + crnd() * 700), 260 + crnd() * 120, Math.sin(a) * (500 + crnd() * 700));
       this.clouds.add(puff);
     }
-    scene.add(this.dome, this.sunDisc, this.moonDisc, this.stars, this.clouds);
+    // fireflies: low drifting points, faded in at night
+    const ffPos: number[] = [];
+    let fSeed = 424242;
+    const frnd = () => { fSeed = (fSeed * 1664525 + 1013904223) >>> 0; return fSeed / 0xffffffff; };
+    for (let i = 0; i < 140; i++) {
+      const a = frnd() * Math.PI * 2, rr = 15 + frnd() * 220;
+      ffPos.push(Math.cos(a) * rr, 0.6 + frnd() * 2.2, Math.sin(a) * rr);
+    }
+    this.firefliesMat = new THREE.PointsMaterial({ color: 0xd8ffa0, size: 3.2, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false });
+    const ffGeo = new THREE.BufferGeometry();
+    ffGeo.setAttribute('position', new THREE.Float32BufferAttribute(ffPos, 3));
+    this.fireflies = new THREE.Points(ffGeo, this.firefliesMat);
+    this.fireflies.frustumCulled = false;
+    scene.add(this.dome, this.sunDisc, this.moonDisc, this.stars, this.clouds, this.fireflies);
   }
 
   sync(state: GameState, focusX: number, focusZ: number): void {
@@ -195,6 +210,13 @@ export class Sky {
     this.moonDisc.visible = night > 0.4;
     this.starsMat.opacity = Math.max(0, night - 0.45) * 1.6;
     this.stars.visible = this.starsMat.opacity > 0.01;
+    // fireflies drift + blink
+    this.firefliesMat.opacity = Math.max(0, night - 0.55) * (1.3 + Math.sin(performance.now() / 700) * 0.5);
+    this.fireflies.visible = this.firefliesMat.opacity > 0.02;
+    if (this.fireflies.visible) {
+      this.fireflies.position.set(focusX, Math.sin(performance.now() / 2300) * 0.5, focusZ);
+      this.fireflies.rotation.y += 0.0004;
+    }
 
     // slow cloud drift
     this.clouds.rotation.y += 0.00002;
