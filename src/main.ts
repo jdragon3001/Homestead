@@ -13,6 +13,8 @@ import { loadSettings, showSettingsPanel } from './ui/settings';
 import { Minimap } from './ui/minimap';
 import { CommandWheel } from './ui/commandWheel';
 import { Suite } from './ui/suite';
+import { PauseMenu } from './ui/pauseMenu';
+import { MapOverlay } from './ui/tacmap';
 import { maybeRunAutotest } from './autotest';
 
 function boot(): void {
@@ -69,11 +71,16 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
     gfx.gibs.goreScale = settings.gore;
     gfx.rig.shakeScale = settings.shake;
     input.sensitivity = settings.sensitivity;
+    input.invertY = settings.invertY;
+    input.binds = settings.binds;
+    gfx.rig.baseFov = settings.fov;
     audio.setVolume(settings.volume);
+    audio.setMusicVolume(settings.musicVol);
+    audio.setSfxVolume(settings.sfxVol);
     audio.voiceOn = settings.voice;
   };
   applySettings();
-  showSettingsPanel(app, settings, applySettings);
+  const settingsPanel = showSettingsPanel(app, settings, applySettings);
   if (!cfg.resume && state.time.nightsSurvived === 0) {
     setTimeout(() => {
       hud.radioSay(`${cfg.spouseName}: Fields won't plant themselves, hon. B by the field. Freighter's here — sell and order before dusk.`, 10);
@@ -94,12 +101,33 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
   let hitStopUntil = 0;
   let suiteTickSkip = 0;
   let paused = false;
+  const pauseMenu = new PauseMenu(app, () => state, {
+    onSettings: () => { if (!settingsPanel.isOpen()) settingsPanel.toggle(); },
+    onHelp: () => hud.toggleHint(),
+  });
+  const tacmap = new MapOverlay(app, () => state);
   window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyP') {
       if (state.time.phase !== 'day') { hud.say('No pausing at night. Hold the line.', 2.5); return; }
       paused = !paused;
       hud.say(paused ? 'PAUSED (day only) — P to resume' : 'Resumed.', paused ? 3600 : 2);
     }
+    if (e.code === 'KeyH' && !e.repeat) hud.toggleHint();
+    if (e.code === 'KeyM' && !e.repeat) tacmap.toggle();
+  });
+  const otherUiOpen = () => suite.open || menu.visible || wheel.visible || settingsPanel.isOpen() || tacmap.open;
+  // capture phase → runs before suite/menu/settings bubble handlers flip their state
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'Escape' || over) return;
+    if (otherUiOpen()) return; // that panel closes itself
+    pauseMenu.toggle();
+  }, true);
+  // browser swallows Esc while pointer-locked: an unexpected unlock IS the pause request
+  document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement) return;
+    setTimeout(() => {
+      if (!over && !otherUiOpen() && !pauseMenu.open && !state.gameOver) pauseMenu.toggle(true);
+    }, 30); // let intentional unlocks (B menu, Tab wheel, suite) set their flags first
   });
   let over = false;
   let forced: { input: Partial<import('./sim/input').TickInput>; ticks: number } | null = null;
@@ -108,7 +136,10 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
     tick() {
       if (over) return;
       if (performance.now() < hitStopUntil) return; // hit-stop: sim freezes, render breathes
-      if (paused && state.time.phase === 'day') return; // §2.3 day pause
+      pauseMenu.sync();
+      tacmap.sync();
+      if (pauseMenu.freezes()) return; // ESC menu freezes the day; night keeps running (§2.3)
+      if (paused && state.time.phase === 'day') return; // §2.3 day pause (P)
       if (paused) paused = false; // night broke the pause
       if (suite.open && state.time.phase === 'night') {
         // §9.3: suite runs the world at 0.2× — sim 1 of every 5 ticks
@@ -307,7 +338,7 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
   menu.suiteOpen = () => suite.toggle(true);
   setInterval(() => menu.refresh(), 1000);
   const suite = new Suite(app, input, () => state);
-  new CommandWheel(app, input, () => state, () => {
+  const wheel = new CommandWheel(app, input, () => state, () => {
     const m = state.player.mode === 'mech' ? state.mech.pos : state.pilot.pos;
     const d = gfx.rig.lastAimDist;
     const yaw = gfx.rig.aimYawFor(state);

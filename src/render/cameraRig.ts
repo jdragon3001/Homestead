@@ -8,6 +8,7 @@ const C = DATA.world.camera;
 
 export class CameraRig {
   camera: THREE.PerspectiveCamera;
+  baseFov = C.fovDeg; // settings FOV slider overrides (§14 expectation)
   yaw = 0;
   pitch = -0.12;
   shoulderRight = true;
@@ -103,7 +104,7 @@ export class CameraRig {
     this.camera.lookAt(look);
     this.camera.rotation.z += (Math.sin(t * 77) * 0.02) * sh;
 
-    const targetFov = C.fovDeg + (sprinting ? C.fovSprintBonusDeg : 0) - (aiming ? 6 : 0);
+    const targetFov = this.baseFov + (sprinting ? C.fovSprintBonusDeg : 0) - (aiming ? 6 : 0);
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 8);
     this.camera.updateProjectionMatrix();
   }

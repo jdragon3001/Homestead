@@ -13,7 +13,7 @@ const ORDERS: [string, string][] = [
 
 export class CommandWheel {
   private panel: HTMLDivElement;
-  private visible = false;
+  visible = false;
   private target: number | 'all' = 'all';
 
   constructor(

@@ -1,6 +1,7 @@
 // KB+M capture → serializable TickInput (§3.2). Gamepad merged in via gamepad.ts (P7).
 import type { TickInput, SimCommand } from '../sim/input';
 import { emptyInput } from '../sim/input';
+import { DEFAULT_BINDS, type BindAction } from './settings';
 
 export class InputManager {
   private keys = new Set<string>();
@@ -16,6 +17,9 @@ export class InputManager {
   onDebugToggle: (() => void) | null = null;
   pointerLocked = false;
   sensitivity = 0.0024;
+  invertY = false;
+  binds: Record<BindAction, string> = { ...DEFAULT_BINDS };
+  private bound(a: BindAction): boolean { return this.keys.has(this.binds[a]); }
 
   constructor(private el: HTMLElement) {
     window.addEventListener('keydown', (e) => {
@@ -105,7 +109,7 @@ export class InputManager {
   /** Called once per sim tick. Applies mouse deltas to yaw/pitch, returns the tick's input. */
   sample(): TickInput {
     this.yaw -= this.dx * this.sensitivity;
-    this.pitch = Math.max(-1.2, Math.min(0.9, this.pitch + this.dy * this.sensitivity));
+    this.pitch = Math.max(-1.2, Math.min(0.9, this.pitch + this.dy * this.sensitivity * (this.invertY ? -1 : 1)));
     this.dx = 0;
     this.dy = 0;
 
@@ -113,22 +117,22 @@ export class InputManager {
     this.mergeGamepad(i);
     i.yaw = this.yaw;
     i.pitch = this.pitch;
-    if (this.keys.has('KeyW')) i.moveZ += 1;
-    if (this.keys.has('KeyS')) i.moveZ -= 1;
-    if (this.keys.has('KeyA')) i.moveX -= 1;
-    if (this.keys.has('KeyD')) i.moveX += 1;
-    i.sprint = i.sprint || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    if (this.bound('moveF')) i.moveZ += 1;
+    if (this.bound('moveB')) i.moveZ -= 1;
+    if (this.bound('moveL')) i.moveX -= 1;
+    if (this.bound('moveR')) i.moveX += 1;
+    i.sprint = i.sprint || this.bound('sprint') || this.keys.has('ShiftRight');
     i.fireL = i.fireL || this.mouseButtons.has(0);
     i.fireR = i.fireR || this.mouseButtons.has(2);
-    i.fireS = i.fireS || this.keys.has('KeyE');
-    i.fireB = i.fireB || this.keys.has('KeyF');
-    i.aim = i.aim || this.mouseButtons.has(1) || this.keys.has('KeyC');
-    i.reload = i.reload || this.keys.has('KeyR');
-    i.interact = i.interact || this.keys.has('KeyG');
-    i.dismount = i.dismount || this.keys.has('KeyG');
-    i.callDrone = i.callDrone || this.keys.has('KeyZ');
-    i.overloadHeld = i.overloadHeld || this.keys.has('KeyX');
-    i.vent = i.vent || this.keys.has('KeyT');
+    i.fireS = i.fireS || this.bound('fireS');
+    i.fireB = i.fireB || this.bound('fireB');
+    i.aim = i.aim || this.mouseButtons.has(1) || this.bound('aimKey');
+    i.reload = i.reload || this.bound('reload');
+    i.interact = i.interact || this.bound('interact');
+    i.dismount = i.dismount || this.bound('interact');
+    i.callDrone = i.callDrone || this.bound('callDrone');
+    i.overloadHeld = i.overloadHeld || this.bound('overload');
+    i.vent = i.vent || this.bound('vent');
     if (this.alarmQueued) {
       i.alarm = true;
       this.alarmQueued = false;

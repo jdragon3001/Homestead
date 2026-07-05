@@ -12,6 +12,9 @@ export class AudioMan {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private musicBus: GainNode | null = null;
+  private sfxBus: GainNode | null = null;
+  musicVol = 1;
+  sfxVol = 1;
   private ambient: OscillatorNode | null = null;
   private ambientGain: GainNode | null = null;
   private duskDrones: OscillatorNode[] = [];
@@ -33,8 +36,11 @@ export class AudioMan {
       this.master.gain.value = this.volume;
       this.master.connect(this.ctx.destination);
       this.musicBus = this.ctx.createGain();
-      this.musicBus.gain.value = 0.5;
+      this.musicBus.gain.value = 0.5 * this.musicVol;
       this.musicBus.connect(this.master);
+      this.sfxBus = this.ctx.createGain();
+      this.sfxBus.gain.value = this.sfxVol;
+      this.sfxBus.connect(this.master);
       // wind-bed drone
       this.ambient = this.ctx.createOscillator();
       this.ambient.type = 'sine';
@@ -69,6 +75,16 @@ export class AudioMan {
     if (this.master) this.master.gain.value = v;
   }
 
+  setMusicVolume(v: number): void {
+    this.musicVol = v;
+    if (this.musicBus) this.musicBus.gain.value = 0.5 * v;
+  }
+
+  setSfxVolume(v: number): void {
+    this.sfxVol = v;
+    if (this.sfxBus) this.sfxBus.gain.value = v;
+  }
+
   /** Pan + attenuate by world position when the event carries one. */
   private spatial(x?: number, z?: number): { pan: number; att: number } {
     if (x === undefined || z === undefined) return { pan: 0, att: 1 };
@@ -79,13 +95,13 @@ export class AudioMan {
   }
 
   private out(gainVal: number, x?: number, z?: number): GainNode | null {
-    if (!this.ctx || !this.master) return null;
+    if (!this.ctx || !this.sfxBus) return null;
     const { pan, att } = this.spatial(x, z);
     const g = this.ctx.createGain();
     g.gain.value = gainVal * att;
     const p = this.ctx.createStereoPanner();
     p.pan.value = pan;
-    g.connect(p).connect(this.master);
+    g.connect(p).connect(this.sfxBus);
     return g;
   }
 

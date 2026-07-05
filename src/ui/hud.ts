@@ -84,10 +84,17 @@ export class Hud {
     this.dayPanel.style.cssText = 'position:absolute;top:34px;right:24px;font-size:11px;color:#a8c898;background:rgba(10,14,18,.55);padding:7px 11px;border-radius:4px;line-height:1.7;white-space:pre;display:none;border:1px solid #2a3a2a;';
     this.hint = document.createElement('div');
     this.hint.style.cssText = 'position:absolute;top:34px;left:24px;font-size:11px;color:#98a888;background:rgba(10,14,18,.55);padding:6px 10px;border-radius:4px;line-height:1.7;';
-    this.hint.innerHTML = 'WASD move · Shift overdrive · mouse aim (click to lock)<br>LMB/RMB/E fire · R reload · G hold: mount/dismount<br><b>B</b> actions (barn/fields/freighter) · V V alarm · O settings<br>Tab hold: orders · 2/3/4 hot-swap neighbors · F back slot';
+    this.hint.innerHTML = 'WASD move · Shift overdrive · mouse aim (click to lock)<br>LMB/RMB/E fire · R reload · G hold: mount/dismount<br><b>B</b> actions (barn/fields/freighter) · V V alarm · O settings<br>Tab hold: orders · 2/3/4 hot-swap neighbors · F back slot<br>Esc menu · H this card · M map · P day pause';
     this.root.append(this.clock, this.heat, this.msg, this.reticle, this.hitMarker, this.lockHint, this.pipL, this.pipR, this.pipS, this.ammo, this.doll, this.radio, this.prompt, this.hint, this.dayPanel);
     parent.appendChild(this.root);
-    setTimeout(() => { this.hint.style.display = 'none'; }, 45_000);
+    setTimeout(() => { if (!this.hintPinned) this.hint.style.display = 'none'; }, 45_000);
+  }
+
+  private hintPinned = false;
+
+  toggleHint(): void {
+    this.hintPinned = this.hint.style.display === 'none';
+    this.hint.style.display = this.hintPinned ? 'block' : 'none';
   }
 
   hitMark(kill: boolean): void {
