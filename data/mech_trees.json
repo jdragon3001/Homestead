@@ -1,0 +1,290 @@
+{
+  "workhorse": [
+    {
+      "id": "workhorse_0",
+      "name": "Arm HP +15%",
+      "cost": 300,
+      "effect": "armHpMult",
+      "value": 1.15
+    },
+    {
+      "id": "workhorse_1",
+      "name": "Hitch speed +25%",
+      "cost": 250,
+      "effect": "mountMult",
+      "value": 0.75
+    },
+    {
+      "id": "workhorse_2",
+      "name": "Stagger resist 50%",
+      "cost": 350,
+      "effect": "staggerMult",
+      "value": 0.5
+    },
+    {
+      "id": "workhorse_3",
+      "name": "Leg HP +15%",
+      "cost": 300,
+      "effect": "legHpMult",
+      "value": 1.15
+    },
+    {
+      "id": "workhorse_4",
+      "name": "Heat sink +10%",
+      "cost": 300,
+      "effect": "heatMult",
+      "value": 0.9
+    },
+    {
+      "id": "workhorse_5",
+      "name": "Turn rate +10%",
+      "cost": 250,
+      "effect": "turnMult",
+      "value": 1.1
+    },
+    {
+      "id": "workhorse_6",
+      "name": "Reload +10%",
+      "cost": 300,
+      "effect": "reloadMult",
+      "value": 0.9
+    },
+    {
+      "id": "workhorse_7",
+      "name": "Cab plating +10%",
+      "cost": 400,
+      "effect": "cabHpMult",
+      "value": 1.1
+    },
+    {
+      "id": "workhorse_8",
+      "name": "Overdrive +10% speed",
+      "cost": 350,
+      "effect": "odSpeedMult",
+      "value": 1.1
+    },
+    {
+      "id": "workhorse_9",
+      "name": "Spread \u221210%",
+      "cost": 300,
+      "effect": "spreadMult",
+      "value": 0.9
+    }
+  ],
+  "longstride": [
+    {
+      "id": "longstride_0",
+      "name": "Sprinter gearing +10%",
+      "cost": 350,
+      "effect": "speedMult",
+      "value": 1.1
+    },
+    {
+      "id": "longstride_1",
+      "name": "Leg HP +20%",
+      "cost": 350,
+      "effect": "legHpMult",
+      "value": 1.2
+    },
+    {
+      "id": "longstride_2",
+      "name": "Heat sink +10%",
+      "cost": 300,
+      "effect": "heatMult",
+      "value": 0.9
+    },
+    {
+      "id": "longstride_3",
+      "name": "Arm HP +10%",
+      "cost": 300,
+      "effect": "armHpMult",
+      "value": 1.1
+    },
+    {
+      "id": "longstride_4",
+      "name": "Reload +10%",
+      "cost": 300,
+      "effect": "reloadMult",
+      "value": 0.9
+    },
+    {
+      "id": "longstride_5",
+      "name": "Stagger resist 30%",
+      "cost": 300,
+      "effect": "staggerMult",
+      "value": 0.7
+    },
+    {
+      "id": "longstride_6",
+      "name": "Turn rate +15%",
+      "cost": 250,
+      "effect": "turnMult",
+      "value": 1.15
+    },
+    {
+      "id": "longstride_7",
+      "name": "Overdrive drain \u221220%",
+      "cost": 350,
+      "effect": "odDrainMult",
+      "value": 0.8
+    },
+    {
+      "id": "longstride_8",
+      "name": "Spread \u221210%",
+      "cost": 300,
+      "effect": "spreadMult",
+      "value": 0.9
+    },
+    {
+      "id": "longstride_9",
+      "name": "Cab plating +10%",
+      "cost": 400,
+      "effect": "cabHpMult",
+      "value": 1.1
+    }
+  ],
+  "widow": [
+    {
+      "id": "widow_0",
+      "name": "Shoulder cooling \u221215%",
+      "cost": 350,
+      "effect": "shoulderHeatMult",
+      "value": 0.85
+    },
+    {
+      "id": "widow_1",
+      "name": "Spread \u221210%",
+      "cost": 300,
+      "effect": "spreadMult",
+      "value": 0.9
+    },
+    {
+      "id": "widow_2",
+      "name": "Leg HP +15% (\u00d74)",
+      "cost": 400,
+      "effect": "legHpMult",
+      "value": 1.15
+    },
+    {
+      "id": "widow_3",
+      "name": "Brace slew \u00d71.5",
+      "cost": 300,
+      "effect": "braceTurn",
+      "value": 1.5
+    },
+    {
+      "id": "widow_4",
+      "name": "Reload +15%",
+      "cost": 350,
+      "effect": "reloadMult",
+      "value": 0.85
+    },
+    {
+      "id": "widow_5",
+      "name": "Arm HP +10%",
+      "cost": 300,
+      "effect": "armHpMult",
+      "value": 1.1
+    },
+    {
+      "id": "widow_6",
+      "name": "Heat sink +15%",
+      "cost": 350,
+      "effect": "heatMult",
+      "value": 0.85
+    },
+    {
+      "id": "widow_7",
+      "name": "Stagger resist 40%",
+      "cost": 350,
+      "effect": "staggerMult",
+      "value": 0.6
+    },
+    {
+      "id": "widow_8",
+      "name": "Turn rate +10%",
+      "cost": 250,
+      "effect": "turnMult",
+      "value": 1.1
+    },
+    {
+      "id": "widow_9",
+      "name": "Cab plating +15%",
+      "cost": 450,
+      "effect": "cabHpMult",
+      "value": 1.15
+    }
+  ],
+  "jackknife": [
+    {
+      "id": "jackknife_0",
+      "name": "Saw torque +20%",
+      "cost": 350,
+      "effect": "meleeMult",
+      "value": 1.2
+    },
+    {
+      "id": "jackknife_1",
+      "name": "Lunge gearing +10%",
+      "cost": 300,
+      "effect": "speedMult",
+      "value": 1.1
+    },
+    {
+      "id": "jackknife_2",
+      "name": "Arm HP +20%",
+      "cost": 350,
+      "effect": "armHpMult",
+      "value": 1.2
+    },
+    {
+      "id": "jackknife_3",
+      "name": "Heat sink +10%",
+      "cost": 300,
+      "effect": "heatMult",
+      "value": 0.9
+    },
+    {
+      "id": "jackknife_4",
+      "name": "Stagger resist 50%",
+      "cost": 350,
+      "effect": "staggerMult",
+      "value": 0.5
+    },
+    {
+      "id": "jackknife_5",
+      "name": "Reload +10%",
+      "cost": 300,
+      "effect": "reloadMult",
+      "value": 0.9
+    },
+    {
+      "id": "jackknife_6",
+      "name": "Leg HP +15%",
+      "cost": 300,
+      "effect": "legHpMult",
+      "value": 1.15
+    },
+    {
+      "id": "jackknife_7",
+      "name": "Turn rate +15%",
+      "cost": 250,
+      "effect": "turnMult",
+      "value": 1.15
+    },
+    {
+      "id": "jackknife_8",
+      "name": "Overdrive +15% speed",
+      "cost": 400,
+      "effect": "odSpeedMult",
+      "value": 1.15
+    },
+    {
+      "id": "jackknife_9",
+      "name": "Cab plating +10%",
+      "cost": 400,
+      "effect": "cabHpMult",
+      "value": 1.1
+    }
+  ]
+}

@@ -7,15 +7,26 @@ export interface RunConfig {
   spouseName: string;
   startingCredits: number;
   breachBudgetMult: number;
+  aggressionMult: number;
   resume: boolean;
 }
+
+export interface MetaState { xpBank: number; unlocked: string[] }
 
 const PANEL_CSS = 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,#141c14 0%,#0a0d0a 100%);z-index:60;font-family:ui-monospace,monospace;color:#c8e2a8;pointer-events:auto;';
 const BOX_CSS = 'background:rgba(8,12,8,.92);border:1px solid #4a5a3a;border-radius:8px;padding:28px 34px;min-width:420px;box-shadow:0 0 60px rgba(80,160,80,.15);';
 const BTN_CSS = 'background:#1c2a1c;color:#c8e2a8;border:1px solid #4a6a3a;border-radius:4px;cursor:pointer;font:14px ui-monospace,monospace;padding:8px 18px;margin-top:14px;';
 const INPUT_CSS = 'background:#101810;color:#d8e2c8;border:1px solid #3a4a2a;border-radius:3px;font:13px ui-monospace,monospace;padding:4px 8px;width:160px;';
 
-export function showRunSetup(parent: HTMLElement, hasSave: boolean, onStart: (cfg: RunConfig) => void): void {
+export function showRunSetup(
+  parent: HTMLElement,
+  hasSave: boolean,
+  meta: MetaState,
+  onSpendXp: (nodeId: string) => void,
+  onProfile: (p: string) => void,
+  activeProfile: string,
+  onStart: (cfg: RunConfig) => void,
+): void {
   const wrap = document.createElement('div');
   wrap.style.cssText = PANEL_CSS;
   const box = document.createElement('div');
@@ -34,8 +45,16 @@ export function showRunSetup(parent: HTMLElement, hasSave: boolean, onStart: (cf
         <option value="1" selected>Normal</option>
         <option value="1.25">Heavy (+25%)</option>
       </select>
+      <label>Aggression</label><select id="rs-aggro" style="${INPUT_CSS}">
+        <option value="0.8">Docile (−20%)</option>
+        <option value="1" selected>Normal</option>
+        <option value="1.2">Vicious (+20%)</option>
+      </select>
       <label>Seed</label><input id="rs-seed" style="${INPUT_CSS}" placeholder="random">
+      <label>Profile</label><div id="rs-profiles"></div>
     </div>
+    <div id="rs-meta-toggle" style="margin-top:14px;font-size:12px;color:#e8d8a0;cursor:pointer;">▸ MECH-DADDY LEGACY — ${meta.xpBank} XP banked (click to spend)</div>
+    <div id="rs-meta" style="display:none;max-height:260px;overflow-y:auto;margin-top:8px;border:1px solid #2a3a2a;border-radius:4px;padding:8px;font-size:11px;"></div>
     <div style="font-size:11px;color:#88a878;margin-top:14px;">kids June & Cole come with the farm. day is 10 minutes. night is worse.</div>
     <button id="rs-start" style="${BTN_CSS}">START RUN</button>
     ${hasSave ? `<button id="rs-resume" style="${BTN_CSS};margin-left:10px;">RESUME</button>` : ''}
@@ -51,9 +70,54 @@ export function showRunSetup(parent: HTMLElement, hasSave: boolean, onStart: (cf
       spouseName: val('rs-spouse') || 'Rosa',
       startingCredits: Number(val('rs-credits')),
       breachBudgetMult: Number(val('rs-breach')),
+      aggressionMult: Number(val('rs-aggro')),
       resume,
     });
   };
+  // profile slots (§12: 3 slots, separate XP banks + saves)
+  const profBox = box.querySelector('#rs-profiles') as HTMLDivElement;
+  for (const p of ['p1', 'p2', 'p3']) {
+    const b = document.createElement('button');
+    b.textContent = p.toUpperCase();
+    b.style.cssText = `${BTN_CSS};margin:0 6px 0 0;padding:3px 10px;${p === activeProfile ? 'background:#3a5a2a;color:#fff;' : ''}`;
+    b.onclick = () => onProfile(p);
+    profBox.appendChild(b);
+  }
+
+  // global meta tree (§12.2)
+  const metaBox = box.querySelector('#rs-meta') as HTMLDivElement;
+  const metaToggle = box.querySelector('#rs-meta-toggle') as HTMLDivElement;
+  metaToggle.onclick = () => { metaBox.style.display = metaBox.style.display === 'none' ? 'block' : 'none'; };
+  const renderTree = () => {
+    metaBox.innerHTML = '';
+    metaToggle.textContent = `▸ MECH-DADDY LEGACY — ${meta.xpBank} XP banked (click to spend)`;
+    for (const branch of ['pilot', 'homestead', 'arsenal']) {
+      const h = document.createElement('div');
+      h.textContent = branch.toUpperCase();
+      h.style.cssText = 'color:#e8d8a0;letter-spacing:2px;margin:6px 0 3px;';
+      metaBox.appendChild(h);
+      for (const n of DATA.metaTree.nodes as { id: string; branch: string; name: string; cost: number; requires?: string }[]) {
+        if (n.branch !== branch) continue;
+        const owned = meta.unlocked.includes(n.id);
+        const reqOk = n.requires === undefined || meta.unlocked.includes(n.requires);
+        const afford = meta.xpBank >= n.cost;
+        const b = document.createElement('button');
+        b.textContent = owned ? `✓ ${n.name}` : `${n.name} — ${n.cost} XP${reqOk ? '' : ' (locked)'}`;
+        b.style.cssText = `display:block;width:100%;text-align:left;margin:1px 0;padding:3px 8px;border:1px solid #2a3a2a;border-radius:3px;font:11px ui-monospace,monospace;cursor:${!owned && reqOk && afford ? 'pointer' : 'default'};background:${owned ? '#1c3a1c' : '#101810'};color:${owned ? '#a8e8a8' : reqOk && afford ? '#c8e2a8' : '#5a6a55'};`;
+        if (!owned && reqOk && afford) {
+          b.onclick = () => {
+            meta.xpBank -= n.cost;
+            meta.unlocked.push(n.id);
+            onSpendXp(n.id);
+            renderTree();
+          };
+        }
+        metaBox.appendChild(b);
+      }
+    }
+  };
+  renderTree();
+
   (box.querySelector('#rs-start') as HTMLButtonElement).onclick = () => start(false);
   const resume = box.querySelector('#rs-resume') as HTMLButtonElement | null;
   if (resume) resume.onclick = () => start(true);

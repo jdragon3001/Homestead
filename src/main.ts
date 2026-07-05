@@ -19,7 +19,8 @@ function boot(): void {
   if (maybeRunAutotest()) return;
   const app = document.getElementById('app')!;
   const params = new URLSearchParams(location.search);
-  const saves = new SaveManager(new IdbKV());
+  const profile = localStorage.getItem('homestead-profile') ?? 'p1';
+  const saves = new SaveManager(new IdbKV(), profile);
 
   const directSeed = params.get('seed');
   if (directSeed) {
@@ -30,20 +31,32 @@ function boot(): void {
       spouseName: 'Rosa',
       startingCredits: 800,
       breachBudgetMult: 1,
+      aggressionMult: 1,
       resume: params.get('resume') === '1',
-    });
+    }, { xpBank: 0, unlocked: [] });
     return;
   }
-  void saves.loadResume().then((s) => {
-    showRunSetup(app, s !== undefined, (cfg) => startGame(app, saves, cfg));
+  void Promise.all([saves.loadResume(), saves.loadMeta()]).then(([s, meta]) => {
+    showRunSetup(
+      app,
+      s !== undefined,
+      meta,
+      () => { void saves.saveMeta(meta.xpBank, meta.unlocked); }, // spend persists immediately
+      (p) => { localStorage.setItem('homestead-profile', p); location.reload(); },
+      profile,
+      (cfg) => startGame(app, saves, cfg, meta),
+    );
   });
 }
 
-function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig): void {
+function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: { xpBank: number; unlocked: string[] }): void {
   let state: GameState = newRun(cfg.seed, {
     startingCredits: cfg.startingCredits,
     breachBudgetMult: cfg.breachBudgetMult,
+    aggressionMult: cfg.aggressionMult,
+    metaUnlocked: meta.unlocked,
   });
+  state.xpBank = meta.xpBank; // account-level XP rides along and banks at dawn/game-over (§12.1)
 
   const gfx = new GameRenderer(app);
   const input = new InputManager(gfx.renderer.domElement);
@@ -74,6 +87,14 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig): void {
   let aiming = false;
   let hitStopUntil = 0;
   let suiteTickSkip = 0;
+  let paused = false;
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyP') {
+      if (state.time.phase !== 'day') { hud.say('No pausing at night. Hold the line.', 2.5); return; }
+      paused = !paused;
+      hud.say(paused ? 'PAUSED (day only) — P to resume' : 'Resumed.', paused ? 3600 : 2);
+    }
+  });
   let over = false;
   let forced: { input: Partial<import('./sim/input').TickInput>; ticks: number } | null = null;
 
@@ -81,6 +102,8 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig): void {
     tick() {
       if (over) return;
       if (performance.now() < hitStopUntil) return; // hit-stop: sim freezes, render breathes
+      if (paused && state.time.phase === 'day') return; // §2.3 day pause
+      if (paused) paused = false; // night broke the pause
       if (suite.open && state.time.phase === 'night') {
         // §9.3: suite runs the world at 0.2× — sim 1 of every 5 ticks
         suiteTickSkip = (suiteTickSkip + 1) % 5;

@@ -1,0 +1,338 @@
+{
+  "nodes": [
+    {
+      "id": "reload1",
+      "branch": "pilot",
+      "name": "Reload speed +10%",
+      "cost": 3,
+      "effect": "reloadMult",
+      "value": 0.9
+    },
+    {
+      "id": "reload2",
+      "branch": "pilot",
+      "name": "Reload speed +20%",
+      "cost": 6,
+      "effect": "reloadMult",
+      "value": 0.8,
+      "requires": "reload1"
+    },
+    {
+      "id": "reload3",
+      "branch": "pilot",
+      "name": "Reload speed +30%",
+      "cost": 12,
+      "effect": "reloadMult",
+      "value": 0.7,
+      "requires": "reload2"
+    },
+    {
+      "id": "heatcap",
+      "branch": "pilot",
+      "name": "Heat capacity +25%",
+      "cost": 8,
+      "effect": "heatMult",
+      "value": 0.8
+    },
+    {
+      "id": "odrain",
+      "branch": "pilot",
+      "name": "Overdrive drain \u221230%",
+      "cost": 8,
+      "effect": "overdriveMult",
+      "value": 0.7
+    },
+    {
+      "id": "eject1",
+      "branch": "pilot",
+      "name": "Ejection survival +10%",
+      "cost": 4,
+      "effect": "ejectBonus",
+      "value": 0.1
+    },
+    {
+      "id": "eject2",
+      "branch": "pilot",
+      "name": "Ejection survival +20%",
+      "cost": 8,
+      "effect": "ejectBonus",
+      "value": 0.2,
+      "requires": "eject1"
+    },
+    {
+      "id": "eject3",
+      "branch": "pilot",
+      "name": "Ejection survival +35%",
+      "cost": 14,
+      "effect": "ejectBonus",
+      "value": 0.35,
+      "requires": "eject2"
+    },
+    {
+      "id": "foothp",
+      "branch": "pilot",
+      "name": "On-foot HP +50",
+      "cost": 6,
+      "effect": "footHp",
+      "value": 50
+    },
+    {
+      "id": "repairspeed",
+      "branch": "pilot",
+      "name": "Repair tool speed \u00d71.5",
+      "cost": 6,
+      "effect": "repairMult",
+      "value": 1.5
+    },
+    {
+      "id": "hotswap",
+      "branch": "pilot",
+      "name": "Hot-swap transition \u22121s",
+      "cost": 5,
+      "effect": "hotswapFast",
+      "value": 1
+    },
+    {
+      "id": "autoalarm",
+      "branch": "pilot",
+      "name": "Auto-alarm at dusk \u221230s",
+      "cost": 10,
+      "effect": "autoAlarm",
+      "value": 1
+    },
+    {
+      "id": "brace",
+      "branch": "pilot",
+      "name": "Brace deploy \u00d72 speed",
+      "cost": 5,
+      "effect": "braceTurn",
+      "value": 2
+    },
+    {
+      "id": "credits1",
+      "branch": "homestead",
+      "name": "Starting credits +200",
+      "cost": 3,
+      "effect": "startCredits",
+      "value": 200
+    },
+    {
+      "id": "credits2",
+      "branch": "homestead",
+      "name": "Starting credits +400",
+      "cost": 6,
+      "effect": "startCredits",
+      "value": 400,
+      "requires": "credits1"
+    },
+    {
+      "id": "credits3",
+      "branch": "homestead",
+      "name": "Starting credits +700",
+      "cost": 12,
+      "effect": "startCredits",
+      "value": 700,
+      "requires": "credits2"
+    },
+    {
+      "id": "yield1",
+      "branch": "homestead",
+      "name": "Crop yield +8%",
+      "cost": 6,
+      "effect": "yieldMult",
+      "value": 1.08
+    },
+    {
+      "id": "yield2",
+      "branch": "homestead",
+      "name": "Crop yield +15%",
+      "cost": 12,
+      "effect": "yieldMult",
+      "value": 1.15,
+      "requires": "yield1"
+    },
+    {
+      "id": "turretcost",
+      "branch": "homestead",
+      "name": "Turret prices \u221215%",
+      "cost": 8,
+      "effect": "turretPriceMult",
+      "value": 0.85
+    },
+    {
+      "id": "cattle",
+      "branch": "homestead",
+      "name": "Start with +2 cattle",
+      "cost": 6,
+      "effect": "startCattle",
+      "value": 2
+    },
+    {
+      "id": "sprinklerhp",
+      "branch": "homestead",
+      "name": "Sprinkler HP \u00d72",
+      "cost": 4,
+      "effect": "sprinklerHpMult",
+      "value": 2
+    },
+    {
+      "id": "doorhp",
+      "branch": "homestead",
+      "name": "Bunker door +2000 HP",
+      "cost": 10,
+      "effect": "doorHpBonus",
+      "value": 2000
+    },
+    {
+      "id": "foodvalue",
+      "branch": "homestead",
+      "name": "Food value +25%",
+      "cost": 8,
+      "effect": "foodMult",
+      "value": 1.25
+    },
+    {
+      "id": "sensor2",
+      "branch": "homestead",
+      "name": "Start at sensor T2",
+      "cost": 10,
+      "effect": "startSensor",
+      "value": 2
+    },
+    {
+      "id": "silo2",
+      "branch": "homestead",
+      "name": "Silo shells +1 per night",
+      "cost": 14,
+      "effect": "siloBonus",
+      "value": 1
+    },
+    {
+      "id": "arsenal_minigun",
+      "branch": "arsenal",
+      "name": "Minigun",
+      "cost": 6,
+      "effect": "unlockItem",
+      "value": 0,
+      "item": "minigun"
+    },
+    {
+      "id": "arsenal_missile_rack",
+      "branch": "arsenal",
+      "name": "Missile Rack",
+      "cost": 8,
+      "effect": "unlockItem",
+      "value": 0,
+      "item": "missile_rack"
+    },
+    {
+      "id": "arsenal_mortar",
+      "branch": "arsenal",
+      "name": "Mortar",
+      "cost": 8,
+      "effect": "unlockItem",
+      "value": 0,
+      "item": "mortar"
+    },
+    {
+      "id": "arsenal_railgun",
+      "branch": "arsenal",
+      "name": "Railgun",
+      "cost": 12,
+      "effect": "unlockItem",
+      "value": 0,
+      "item": "railgun"
+    },
+    {
+      "id": "arsenal_flak_post",
+      "branch": "arsenal",
+      "name": "Flak Post",
+      "cost": 6,
+      "effect": "unlockItem",
+      "value": 0,
+      "item": "flak_post"
+    },
+    {
+      "id": "arsenal_tesla_fence",
+      "branch": "arsenal",
+      "name": "Tesla Fence",
+      "cost": 5,
+      "effect": "unlockItem",
+      "value": 0,
+      "item": "tesla_fence"
+    },
+    {
+      "id": "arsenal_repair_drone",
+      "branch": "arsenal",
+      "name": "Repair Drone",
+      "cost": 5,
+      "effect": "unlockItem",
+      "value": 0,
+      "item": "repair_drone"
+    },
+    {
+      "id": "arsenal_shield_pylon",
+      "branch": "arsenal",
+      "name": "Shield Pylon",
+      "cost": 8,
+      "effect": "unlockItem",
+      "value": 0,
+      "item": "shield_pylon"
+    },
+    {
+      "id": "arsenal_chassis_longstride",
+      "branch": "arsenal",
+      "name": "Longstride chassis",
+      "cost": 10,
+      "effect": "unlockItem",
+      "value": 0,
+      "item": "chassis_longstride"
+    },
+    {
+      "id": "arsenal_chassis_widow",
+      "branch": "arsenal",
+      "name": "Widow chassis",
+      "cost": 14,
+      "effect": "unlockItem",
+      "value": 0,
+      "item": "chassis_widow"
+    },
+    {
+      "id": "arsenal_chassis_jackknife",
+      "branch": "arsenal",
+      "name": "Jackknife chassis",
+      "cost": 16,
+      "effect": "unlockItem",
+      "value": 0,
+      "item": "chassis_jackknife"
+    },
+    {
+      "id": "arsenal_drone_gun",
+      "branch": "arsenal",
+      "name": "Drone gun upgrade",
+      "cost": 6,
+      "effect": "unlockItem",
+      "value": 0,
+      "item": "drone_gun"
+    },
+    {
+      "id": "arsenal_ammo_cache",
+      "branch": "arsenal",
+      "name": "Ammo Cache",
+      "cost": 5,
+      "effect": "unlockItem",
+      "value": 0,
+      "item": "ammo_cache"
+    }
+  ],
+  "baseline": [
+    "autocannon",
+    "scatter_cannon",
+    "flamer",
+    "grenade_pod",
+    "haybale_nest",
+    "ripper_saw",
+    "repair_rig",
+    "floodlights"
+  ]
+}

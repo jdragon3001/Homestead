@@ -7,6 +7,7 @@ import { damageEnemy } from './combat';
 import { damageAllyPart } from './allies';
 import { damageMechPart } from './combat';
 import { effectiveSensorTier } from './people';
+import { itemUnlocked } from './meta';
 
 const eco = DATA.economy;
 
@@ -89,7 +90,7 @@ export function defenseSystem(state: GameState, dt: number, events: SimEvent[]):
         }
         if (target) {
           kd.cd = 1 / (eco.kidDroneMgRate * eco.kidDroneEffectiveness);
-          damageEnemy(state, target, eco.kidDroneMgDamage, 'body', events);
+          damageEnemy(state, target, eco.kidDroneMgDamage * (itemUnlocked(state, 'drone_gun') ? 1.5 : 1), 'body', events);
           events.push({ type: 'droneShot', x: kd.pos.x, z: kd.pos.z, tx: target.pos.x, tz: target.pos.z });
           // spitters answer back sometimes (§9.5: it can be shot down)
           if (target.kind === 'spitter' && rand(state.rng) < 0.02) {

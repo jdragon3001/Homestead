@@ -5,6 +5,8 @@ import { weaponSlot, mdef, createMech } from './state';
 import type { SimCommand } from './input';
 import type { SimEvent } from './events';
 import { soundAlarm } from './people';
+import { metaMod, itemUnlocked, chassisTree } from './meta';
+import { catalog } from './economy';
 
 const eco = DATA.economy;
 const W = DATA.world;
@@ -60,7 +62,7 @@ export function handleCommand(state: GameState, cmd: SimCommand, events: SimEven
       const { x, z } = cmd as unknown as { x: number; z: number };
       if (state.credits < eco.sprinklerPrice) return fail(events, 'not enough credits'), true;
       state.credits -= eco.sprinklerPrice;
-      state.sprinklers.push({ id: state.nextId++, x, z, hp: eco.sprinklerHp, destroyed: false });
+      state.sprinklers.push({ id: state.nextId++, x, z, hp: eco.sprinklerHp * metaMod(state, 'sprinklerHpMult', 1), destroyed: false });
       events.push({ type: 'sprinklerPlaced', x, z });
       return true;
     }
@@ -68,8 +70,9 @@ export function handleCommand(state: GameState, cmd: SimCommand, events: SimEven
       const { x, z, kind = 'haybale_nest' } = cmd as unknown as { x: number; z: number; kind?: string };
       const def = DATA.turrets[kind as keyof typeof DATA.turrets];
       if (!def) return fail(events, 'unknown turret'), true;
+      if (!itemUnlocked(state, kind)) return fail(events, 'not in the catalog yet (meta tree)'), true;
       const night = state.time.phase === 'night';
-      const price = Math.round(def.price * (night ? eco.turretNightPriceMult : 1));
+      const price = Math.round(def.price * (night ? eco.turretNightPriceMult : 1) * metaMod(state, 'turretPriceMult', 1));
       if (state.credits < price) return fail(events, 'not enough credits'), true;
       state.credits -= price;
       const snap = def.gridSnapM;
@@ -175,6 +178,27 @@ export function handleCommand(state: GameState, cmd: SimCommand, events: SimEven
       events.push({ type: 'chassisSwapped', chassis });
       return true;
     }
+    case 'buyMechSkill': {
+      const { id } = cmd as unknown as { id: string };
+      const node = chassisTree(state.mech.chassis).find((n) => n.id === id);
+      if (!node) return fail(events, 'not on this chassis tree'), true;
+      if (state.mechSkills.includes(id)) return fail(events, 'already installed'), true;
+      if (state.credits < node.cost) return fail(events, 'not enough credits'), true;
+      state.credits -= node.cost;
+      state.mechSkills.push(id);
+      // HP-mult nodes apply immediately to part maxima (§12.3)
+      const hpKey = node.effect === 'armHpMult' ? ['lArm', 'rArm']
+        : node.effect === 'legHpMult' ? ['lLeg', 'rLeg', 'lLeg2', 'rLeg2']
+        : node.effect === 'cabHpMult' ? ['cab'] : null;
+      if (hpKey) {
+        for (const k of hpKey) {
+          const p = state.mech.parts[k as keyof typeof state.mech.parts];
+          if (p) { p.max = Math.round(p.max * node.value); p.hp = Math.round(p.hp * node.value); }
+        }
+      }
+      events.push({ type: 'mechSkillBought', id, name: node.name });
+      return true;
+    }
     case 'alarm': {
       soundAlarm(state, events);
       return true;
@@ -190,6 +214,7 @@ export function handleCommand(state: GameState, cmd: SimCommand, events: SimEven
       return true;
     }
     case 'callRepairDrone': {
+      if (!itemUnlocked(state, 'repair_drone')) return fail(events, 'repair drone not unlocked (meta tree)'), true;
       if (state.repairDrone) return fail(events, 'drone already inbound'), true;
       if (state.credits < eco.repairDronePrice) return fail(events, 'not enough credits'), true;
       state.credits -= eco.repairDronePrice;
@@ -218,18 +243,7 @@ export function handleCommand(state: GameState, cmd: SimCommand, events: SimEven
     case 'order': {
       const { item } = cmd as unknown as { item: string };
       if (!state.freighterPresent || !nearDepot(state)) return fail(events, 'freighter not here'), true;
-      const weaponIds = ['scatter_cannon', 'flamer', 'grenade_pod', 'minigun', 'ripper_saw',
-        'missile_rack', 'mortar', 'railgun', 'ammo_cache', 'shield_pylon', 'repair_rig', 'floodlights'];
-      const chassisIds = ['longstride', 'widow', 'jackknife'];
-      const entry = [
-        ...weaponIds.map((id) => ({ id, price: DATA.weapons[id as keyof typeof DATA.weapons].price })),
-        ...chassisIds.map((id) => ({ id: `chassis_${id}`, price: (DATA.mechs as Record<string, { price: number }>)[id]!.price })),
-        { id: 'calf', price: eco.calfPrice },
-        { id: 'seed_quickroot', price: eco.seedPrices.quickroot },
-        { id: 'seed_dome_wheat', price: eco.seedPrices.dome_wheat },
-        { id: 'seed_sugarleaf', price: eco.seedPrices.sugarleaf },
-        { id: 'sensor_t2', price: eco.sensorTierPrices['2'] },
-      ].find((e) => e.id === item);
+      const entry = catalog(state).find((e) => e.id === item); // single source, ARSENAL-gated (§12.2)
       if (!entry) return fail(events, 'not in catalog'), true;
       if (state.credits < entry.price) return fail(events, 'not enough credits'), true;
       state.credits -= entry.price;

@@ -3,6 +3,7 @@ import { DATA } from '../core/data';
 import type { GameState, MechPartId } from './state';
 import type { TickInput } from './input';
 import type { SimEvent } from './events';
+import { metaMod, skillMod } from './meta';
 import { clampToDome, isOnRoad, resolveStatics, nearAnchor } from './world';
 import { mdef, isCrawling } from './state';
 import { reloadAll } from './commands';
@@ -91,14 +92,14 @@ export function mechSystem(s: GameState, input: TickInput, dt: number, events: S
       const overdrive = input.sprint && canOverdrive;
       m.overdriving = overdrive;
       if (overdrive) {
-        m.heat = Math.min(def.heatMax, m.heat + def.heatPerOverdriveS * dt);
+        m.heat = Math.min(def.heatMax, m.heat + def.heatPerOverdriveS * metaMod(s, 'overdriveMult', 1) * skillMod(s, 'odDrainMult') * dt);
         if (m.heat >= def.heatMax) {
           m.ventT = def.forcedVentS;
           m.forcedVent = true;
           events.push({ type: 'vent', forced: true });
         }
       }
-      let speed = mechCrawling(s) ? def.crawlSpeed : overdrive ? def.overdriveSpeed : def.walkSpeed;
+      let speed = (mechCrawling(s) ? def.crawlSpeed : overdrive ? def.overdriveSpeed * skillMod(s, 'odSpeedMult') : def.walkSpeed) * skillMod(s, 'speedMult');
       // Widow (§4.1): −25% speed per lost leg until same-side collapse
       if (def.legs === 4 && !mechCrawling(s)) {
         const lost = (['lLeg', 'rLeg', 'lLeg2', 'rLeg2'] as const).filter((k) => (m.parts[k]?.hp ?? 1) <= 0).length;
@@ -168,7 +169,7 @@ function footSystem(s: GameState, input: TickInput, dt: number, events: SimEvent
 function footRepair(s: GameState, dt: number, events: SimEvent[]): void {
   const p = s.pilot;
   if (p.repairCharges <= 0 && p.repairPool <= 0) return;
-  const rate = DATA.economy.repairToolHpPerS * dt;
+  const rate = DATA.economy.repairToolHpPerS * metaMod(s, 'repairMult', 1) * dt;
   const near = (x: number, z: number, r: number) => Math.hypot(p.pos.x - x, p.pos.z - z) < r;
 
   let heal: ((amount: number) => number) | null = null; // returns actually-applied HP

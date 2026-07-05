@@ -5,6 +5,7 @@ import type { GameState, EnemyState, MechPartId, WeaponSlotState, Projectile } f
 import { mdef, isCrawling, legParts } from './state';
 import type { TickInput } from './input';
 import type { SimEvent } from './events';
+import { metaMod, metaAdd, skillMod } from './meta';
 import { mechCrawling } from './mech';
 import { damageAllyPart } from './allies';
 
@@ -159,7 +160,7 @@ export function damageMechPart(state: GameState, part: MechPartId, amount: numbe
       events.push({ type: 'mechPartDisabled', part });
     }
   }
-  if (m.parts.cab.hp <= 0) destroyMech(state, events, 0);
+  if (m.parts.cab.hp <= 0) destroyMech(state, events, metaAdd(state, 'ejectBonus'));
 }
 
 export function destroyMech(state: GameState, events: SimEvent[], ejectBonus: number): void {
@@ -204,7 +205,7 @@ function tryFire(state: GameState, slotKey: ArmKey, slot: WeaponSlotState, input
 
   slot.cooldownT = 1 / def.fireRate;
   if (!melee) slot.mag -= 1;
-  m.heat = Math.min(mdef(state.mech).heatMax, m.heat + def.heatPerShot * mdef(state.mech).heatPerShotMult);
+  m.heat = Math.min(mdef(state.mech).heatMax, m.heat + def.heatPerShot * mdef(state.mech).heatPerShotMult * metaMod(state, 'heatMult', 1) * skillMod(state, 'heatMult'));
   if (m.heat >= mdef(state.mech).heatMax && m.ventT === 0) {
     m.ventT = mdef(state.mech).forcedVentS;
     m.forcedVent = true;
@@ -280,7 +281,7 @@ function tryFire(state: GameState, slotKey: ArmKey, slot: WeaponSlotState, input
   }
 
   const pellets = def.pellets ?? 1;
-  const spread = ((def.spreadDeg ?? 0) * Math.PI) / 180 * mdef(state.mech).spreadMult;
+  const spread = ((def.spreadDeg ?? 0) * Math.PI) / 180 * mdef(state.mech).spreadMult * skillMod(state, 'spreadMult');
   for (let i = 0; i < pellets; i++) {
     const a = yaw + (rand(state.rng) - 0.5) * 2 * spread;
     const speed = def.projectileSpeed ?? 200;
@@ -313,7 +314,7 @@ function launchMissile(state: GameState, slotKey: ArmKey, slot: WeaponSlotState,
   slot.mag -= 1;
   slot.lockT = 0;
   const chassis = mdef(m);
-  m.heat = Math.min(chassis.heatMax, m.heat + def.heatPerShot * chassis.heatPerShotMult);
+  m.heat = Math.min(chassis.heatMax, m.heat + def.heatPerShot * chassis.heatPerShotMult * metaMod(state, 'heatMult', 1) * skillMod(state, 'heatMult') * ((wdef(slot.id!) as { slot?: string }).slot === 'shoulder' ? skillMod(state, 'shoulderHeatMult') : 1));
   const yaw = m.yaw;
   const ox = m.pos.x + Math.sin(yaw) * 1.5, oz = m.pos.z + Math.cos(yaw) * 1.5;
   events.push({ type: 'shot', arm: slotKey, weapon: slot.id, x: ox, z: oz, yaw, recoil: def.recoil });
@@ -437,9 +438,9 @@ export function combatSystem(state: GameState, input: TickInput, dt: number, eve
     if (input.fireR) tryFire(state, 'R', m.weapons.R, input, events);
     if (input.fireS) tryFire(state, 'S', m.weapons.S, input, events);
     if (input.reload) {
-      startReload(m.weapons.L, def.reloadSpeedMult, events, 'L');
-      startReload(m.weapons.R, def.reloadSpeedMult, events, 'R');
-      startReload(m.weapons.S, def.reloadSpeedMult, events, 'S');
+      startReload(m.weapons.L, def.reloadSpeedMult / (metaMod(state, 'reloadMult', 1) * skillMod(state, 'reloadMult')), events, 'L');
+      startReload(m.weapons.R, def.reloadSpeedMult / (metaMod(state, 'reloadMult', 1) * skillMod(state, 'reloadMult')), events, 'R');
+      startReload(m.weapons.S, def.reloadSpeedMult / (metaMod(state, 'reloadMult', 1) * skillMod(state, 'reloadMult')), events, 'S');
     }
   } else if (state.player.mode === 'foot' && state.pilot.alive) {
     if (input.fireL) tryFirePilot(state, input, events);

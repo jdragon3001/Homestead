@@ -19,6 +19,7 @@ import { freighterArrive, freighterDepart, freighterSell } from './economy';
 import { handleCommand } from './commands';
 import { peopleSystem, soundAlarm, duskCallout, breachCallout, dawnCallout, onPilotKilled } from './people';
 import { defenseSystem, buildForecast } from './defense';
+import { metaAdd } from './meta';
 import { effectiveSensorTier } from './people';
 import { createAllies, allySystem, allyWeekly, allyDaily, giveOrder, type OrderType } from './allies';
 
@@ -31,6 +32,16 @@ export function newRun(seed: string, knobs?: Partial<Knobs>): GameState {
     aggressionMult: knobs?.aggressionMult ?? 1,
   };
   const s = createRun(seed, k, seedRng(seed), k.startingCredits);
+  s.metaUnlocked = [...(knobs?.metaUnlocked ?? [])];
+  // global-tree starting effects (§12.2)
+  s.credits += metaAdd(s, 'startCredits');
+  s.pilot.hp += metaAdd(s, 'footHp');
+  s.bunkerDoorHp += metaAdd(s, 'doorHpBonus');
+  s.sensorTier = Math.max(s.sensorTier, Math.round(metaAdd(s, 'startSensor')));
+  for (let i = 0; i < metaAdd(s, 'startCattle'); i++) {
+    const pf = DATA.world.playerFarm;
+    s.cattle.push({ id: s.nextId++, pos: { x: pf.paddock.x + i, z: pf.paddock.z }, hp: DATA.economy.cattleHp, ageWeeks: 2, dead: false, corpseT: 0, fleeing: false });
+  }
   s.allies = createAllies(s); // 3 neighbor pilots (§10.1)
   return s;
 }
@@ -47,7 +58,7 @@ export function simulate(state: GameState, input: TickInput): SimEvent[] {
     const e = events[i]!;
     if (e.type === 'nightStart') {
       onNightStart(state, events);
-      state.siloShells = DATA.economy.siloShellsPerNight; // §9.4: 1 shell per night
+      state.siloShells = DATA.economy.siloShellsPerNight + metaAdd(state, 'siloBonus'); // §9.4 (+meta)
     }
     else if (e.type === 'dawn') {
       onDawn(state, events);
@@ -56,6 +67,7 @@ export function simulate(state: GameState, input: TickInput): SimEvent[] {
     } else if (e.type === 'dusk') {
       freighterDepart(state, events);
       duskCallout(state, events);
+      if (metaAdd(state, 'autoAlarm') >= 1 && !state.alarm) soundAlarm(state, events); // PILOT: auto-alarm (§12.2)
       // §9.3: preroll next-night plan so T3/T4 can forecast it honestly
       const upcoming = (e as { night: number }).night;
       const preroll = rollNightPlan(state, upcoming + 1);

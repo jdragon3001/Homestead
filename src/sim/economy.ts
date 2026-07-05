@@ -2,13 +2,14 @@
 import { DATA } from '../core/data';
 import type { GameState } from './state';
 import type { SimEvent } from './events';
+import { metaMod, itemUnlocked } from './meta';
 
 const eco = DATA.economy;
 
 export interface CatalogItem { id: string; label: string; price: number }
 
 /** M1 freighter catalog (§12.2 first-run set + farm goods). */
-export function catalog(): CatalogItem[] {
+export function catalogAll(): CatalogItem[] {
   return [
     { id: 'scatter_cannon', label: 'Scatter Cannon', price: DATA.weapons.scatter_cannon.price },
     { id: 'flamer', label: 'Flamer', price: DATA.weapons.flamer.price },
@@ -80,7 +81,7 @@ export function freighterArrive(state: GameState, events: SimEvent[]): void {
     for (const crop of crops) {
       if (need <= 0) break;
       const def = DATA.crops[crop as keyof typeof DATA.crops];
-      const crPerFood = eco.saleCrPerFood / (def?.foodValueMult ?? 1);
+      const crPerFood = eco.saleCrPerFood / ((def?.foodValueMult ?? 1) * metaMod(state, 'foodMult', 1));
       const foodAvailable = Math.floor((state.granary[crop] ?? 0) / crPerFood);
       const use = Math.min(foodAvailable, need);
       state.granary[crop] = Math.round((state.granary[crop] ?? 0) - use * crPerFood);
@@ -115,4 +116,11 @@ export function freighterDepart(state: GameState, events: SimEvent[]): void {
     state.freighterPresent = false;
     events.push({ type: 'freighterLeft' });
   }
+}
+
+/** Catalog filtered by ARSENAL unlocks (§12.2). */
+export function catalog(state?: GameState): ReturnType<typeof catalogAll> {
+  const all = catalogAll();
+  if (!state) return all;
+  return all.filter((it) => itemUnlocked(state, it.id));
 }

@@ -7,6 +7,7 @@ export interface Knobs {
   startingCredits: number;
   breachBudgetMult: number; // 0.75 / 1 / 1.25
   aggressionMult: number;   // ±20% goal re-eval & aggro ranges
+  metaUnlocked?: string[];  // global-tree snapshot (§12.2)
 }
 
 export type Phase = 'day' | 'night';
@@ -271,7 +272,10 @@ export interface GameState {
   siloTarget: { x: number; z: number } | null;
   repairDrone: { t: number } | null; // arrival countdown
   kidDrone: { active: boolean; hp: number; pos: Vec2; cd: number } | null;
-  prerolledPlan: NightPlan | null;   // next-night plan, rolled early so T3/T4 can forecast it // neighbor family members in the player bunker (§10.3 food headcount)
+  prerolledPlan: NightPlan | null;   // next-night plan, rolled early so T3/T4 can forecast it
+  // --- G8 meta (§12)
+  metaUnlocked: string[];  // global-tree node ids, snapshotted at newRun
+  mechSkills: string[];    // in-run chassis minitree purchases (reset each run) // neighbor family members in the player bunker (§10.3 food headcount)
   ownedWeapons: string[];
   ownedChassis: string[];
   pendingOrders: string[]; // delivered next freighter (§10 "delayed gratification is sacred")
@@ -445,6 +449,8 @@ export function createRun(seed: string, knobs: Knobs, rng: RngState, startCredit
     repairDrone: null,
     kidDrone: null,
     prerolledPlan: null,
+    metaUnlocked: [],
+    mechSkills: [],
     ownedWeapons: ['autocannon'],
     ownedChassis: ['workhorse'],
     pendingOrders: [],

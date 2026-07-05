@@ -4,6 +4,7 @@ import type { GameState } from './state';
 import { mdef } from './state';
 import { makePlot } from './state';
 import type { SimEvent } from './events';
+import { metaMod } from './meta';
 import { kidChoreBonus } from './people';
 
 const eco = DATA.economy;
@@ -49,7 +50,7 @@ export function farmSystem(state: GameState, dt: number, events: SimEvent[]): vo
           const cropDef = DATA.crops[plot.crop as keyof typeof DATA.crops];
           const aliveFrac = plot.plants.length === 0 ? 0 : plot.plants.filter((p) => p.alive).length / plot.plants.length;
           const value = Math.round(cropDef.saleValuePerPlot * aliveFrac);
-          state.granary[plot.crop!] = (state.granary[plot.crop!] ?? 0) + value;
+          state.granary[plot.crop!] = (state.granary[plot.crop!] ?? 0) + Math.round(value * metaMod(state, 'yieldMult', 1));
           events.push({ type: 'harvested', plotId: plot.id, crop: plot.crop, value, aliveFrac });
           plot.crop = null;
           plot.stage = 'empty';

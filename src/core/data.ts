@@ -11,6 +11,8 @@ import turretsJson from '../../data/turrets.json';
 import worldJson from '../../data/world.json';
 import vfxJson from '../../data/vfx.json';
 import alliesJson from '../../data/allies.json';
+import metaTreeJson from '../../data/meta_tree.json';
+import mechTreesJson from '../../data/mech_trees.json';
 
 type FieldSpec = Record<string, 'number' | 'string' | 'boolean' | 'object' | 'array'>;
 
@@ -86,6 +88,22 @@ export function validateAll(): void {
 
 validateAll();
 
+{
+  const ids = new Set<string>();
+  for (const n of metaTreeJson.nodes) {
+    if (ids.has(n.id)) throw new SchemaError(`meta_tree: duplicate node ${n.id}`);
+    ids.add(n.id);
+  }
+  for (const n of metaTreeJson.nodes) {
+    const req = (n as { requires?: string }).requires;
+    if (req !== undefined && !ids.has(req)) throw new SchemaError(`meta_tree: ${n.id} requires unknown ${req}`);
+    if (n.cost <= 0) throw new SchemaError(`meta_tree: ${n.id} cost must be positive`);
+  }
+  for (const ch of Object.keys(mechTreesJson)) {
+    if (!(ch in mechsJson)) throw new SchemaError(`mech_trees: unknown chassis ${ch}`);
+  }
+}
+
 export const DATA = {
   time: timeJson,
   mechs: mechsJson,
@@ -98,6 +116,8 @@ export const DATA = {
   world: worldJson,
   vfx: vfxJson,
   allies: alliesJson,
+  metaTree: metaTreeJson,
+  mechTrees: mechTreesJson,
 } as const;
 
 export type MechDef = (typeof mechsJson)['workhorse'];

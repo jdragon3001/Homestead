@@ -4,6 +4,7 @@ import { DATA } from '../core/data';
 import type { GameState } from '../sim/state';
 import type { InputManager } from './input';
 import { catalog } from '../sim/economy';
+import { chassisTree } from '../sim/meta';
 
 const eco = DATA.economy;
 const W = DATA.world;
@@ -82,6 +83,11 @@ export class ContextMenu {
       const cost = Math.ceil(missing * eco.mechRepairCrPerHp);
       this.btn(`Repair mech (${cost} cr)`, missing > 0 && s.credits >= cost && !s.mech.destroyed ? () => q({ c: 'barnRepair' }) : null);
       this.btn(s.time.phase === 'day' ? 'Reload all (free)' : `Reload all (${eco.barnMidnightReloadChannelS}s channel)`, () => q({ c: 'barnReload' }));
+      // in-run chassis minitree (§12.3)
+      for (const node of chassisTree(s.mech.chassis)) {
+        if (s.mechSkills.includes(node.id)) continue;
+        this.btn(`⚙ ${node.name} (${node.cost} cr)`, s.credits >= node.cost ? () => q({ c: 'buyMechSkill', id: node.id }) : null);
+      }
       const other = s.mech.loadout === 'combat' ? 'work' : 'combat';
       this.btn(`Swap to ${other.toUpperCase()} loadout (${eco.loadoutSwapS}s)`, s.mech.loadoutSwapT <= 0 ? () => q({ c: 'swapLoadout', mode: other }) : null);
       if (s.mech.loadoutSwapT > 0) this.note(`swapping… ${s.mech.loadoutSwapT.toFixed(0)}s`);
@@ -116,7 +122,7 @@ export class ContextMenu {
         }
       }
       this.head('ORDER — arrives next freighter');
-      for (const item of catalog()) {
+      for (const item of catalog(s)) {
         const owned = s.ownedWeapons.includes(item.id) || (item.id === 'sensor_t2' && s.sensorTier >= 2) || (item.id.startsWith('chassis_') && s.ownedChassis.includes(item.id.slice(8)));
         const pending = s.pendingOrders.includes(item.id);
         const label = `${item.label} — ${item.price} cr${owned ? ' (owned)' : pending ? ' (ordered)' : ''}`;

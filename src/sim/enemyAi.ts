@@ -7,6 +7,7 @@ import { createEnemy } from './state';
 import type { SimEvent } from './events';
 import { damageEnemy, damageMechPart, damagePilot } from './combat';
 import { damageAllyPart } from './allies';
+import { skillMod } from './meta';
 import { clampToDome, resolveStatics } from './world';
 
 const W = DATA.world;
@@ -304,7 +305,7 @@ function m3Behavior(state: GameState, e: EnemyState, defIn: (typeof DATA.enemies
         const parts = Object.keys(m.parts) as MechPartId[];
         damageMechPart(state, parts[Math.floor(rand(state.rng) * parts.length)]!, def.chargeSlamDamage ?? 250, events);
         if (!m.braced) {
-          m.staggerT = def.staggerS ?? 0.8;
+          m.staggerT = (def.staggerS ?? 0.8) * skillMod(state, 'staggerMult');
           events.push({ type: 'stagger', ms: (def.staggerS ?? 0.8) * 1000 });
         }
       }

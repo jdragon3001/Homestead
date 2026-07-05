@@ -39,7 +39,7 @@ describe('G7 defense (§9)', () => {
   });
 
   it('repair drone: 150cr call, arrives, heals the most-damaged parts up to 300hp', () => {
-    const s = newRun('rdrone', { breachBudgetMult: 0 });
+    const s = newRun('rdrone', { breachBudgetMult: 0, metaUnlocked: ['arsenal_repair_drone'] });
     s.credits = 500;
     s.mech.parts.lArm!.hp = 10;
     cmd(s, { c: 'callRepairDrone' });
@@ -65,7 +65,7 @@ describe('G7 defense (§9)', () => {
   });
 
   it('flak post shoots flyers, gun turrets cannot; tesla zaps on contact', () => {
-    const s = newRun('flak', { breachBudgetMult: 0 });
+    const s = newRun('flak', { breachBudgetMult: 0, metaUnlocked: ['arsenal_flak_post', 'arsenal_tesla_fence'] });
     s.enemies = [];
     s.credits = 5000;
     const pf = DATA.world.playerFarm;

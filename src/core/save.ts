@@ -31,6 +31,8 @@ export function deserializeState(json: string): GameState {
   s.repairDrone ??= null;
   s.kidDrone ??= null;
   s.prerolledPlan ??= null;
+  s.metaUnlocked ??= [];
+  s.mechSkills ??= [];
   for (const e of s.enemies) { e.plateHp ??= []; e.burrow ??= 'none'; e.flying ??= false; e.carryId ??= -1; }
   s.backHeld ??= false;
   s.ownedChassis ??= ['workhorse'];
@@ -110,11 +112,14 @@ export class SaveManager {
     if (state.time.phase === 'night') return this.load('dusk');
     return state;
   }
-  async saveMeta(xpBank: number): Promise<void> {
-    await this.kv.set(this.k('meta'), JSON.stringify({ xpBank }));
+  async saveMeta(xpBank: number, unlocked?: string[]): Promise<void> {
+    const prev = await this.loadMeta();
+    await this.kv.set(this.k('meta'), JSON.stringify({ xpBank, unlocked: unlocked ?? prev.unlocked }));
   }
-  async loadMeta(): Promise<{ xpBank: number }> {
+  async loadMeta(): Promise<{ xpBank: number; unlocked: string[] }> {
     const json = await this.kv.get(this.k('meta'));
-    return json === undefined ? { xpBank: 0 } : (JSON.parse(json) as { xpBank: number });
+    if (json === undefined) return { xpBank: 0, unlocked: [] };
+    const m = JSON.parse(json) as { xpBank: number; unlocked?: string[] };
+    return { xpBank: m.xpBank, unlocked: m.unlocked ?? [] };
   }
 }
