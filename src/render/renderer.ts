@@ -34,7 +34,7 @@ export class GameRenderer {
   private world: THREE.Group;
   private terrain: THREE.Mesh;
   private dome: THREE.Mesh;
-  private walkPhase = 0;
+  walkPhase = 0; // exposed for footstep audio sync (G12c)
   private allyViews = new Map<number, MechView>();
   private lastPos = { x: 0, z: 0 };
   private clock = new THREE.Clock();

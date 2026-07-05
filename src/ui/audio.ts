@@ -26,6 +26,12 @@ export class AudioMan {
   private nextNoteT = 0;
   private step = 0;
   private musicSeed = 1;
+  // footsteps + ambient life
+  private lastFootSin = 0;
+  private mooT = 12;
+  private doorThumpT = 0;
+  private windGain: GainNode | null = null;
+  private windLfoPhase = 0;
 
   /** Must be called from a user gesture. */
   ensure(): void {
@@ -64,6 +70,22 @@ export class AudioMan {
         o.start();
         this.duskDrones.push(o);
       }
+      // wind bed: looped filtered noise with a slow gust LFO (gain driven in syncAmbient)
+      const wlen = this.ctx.sampleRate * 2;
+      const wbuf = this.ctx.createBuffer(1, wlen, this.ctx.sampleRate);
+      const wd = wbuf.getChannelData(0);
+      for (let i = 0; i < wlen; i++) wd[i] = Math.random() * 2 - 1;
+      const wsrc = this.ctx.createBufferSource();
+      wsrc.buffer = wbuf;
+      wsrc.loop = true;
+      const wf = this.ctx.createBiquadFilter();
+      wf.type = 'bandpass';
+      wf.frequency.value = 420;
+      wf.Q.value = 0.6;
+      this.windGain = this.ctx.createGain();
+      this.windGain.gain.value = 0.008;
+      wsrc.connect(wf).connect(this.windGain).connect(this.master);
+      wsrc.start();
       this.nextNoteT = this.ctx.currentTime + 0.1;
     } catch {
       this.ctx = null;
@@ -151,6 +173,16 @@ export class AudioMan {
     } catch { /* no TTS on this platform */ }
   }
 
+  uiClick(): void {
+    this.blip(1500, 0.03, 'square', 0.05);
+    this.blip(900, 0.05, 'square', 0.03);
+  }
+
+  private thump(freq: number, gain: number): void {
+    this.blip(freq, 0.16, 'sine', gain, freq * 0.5);
+    this.noise(0.05, gain * 0.5, 300);
+  }
+
   handle(e: SimEvent): void {
     if (!this.ctx) return;
     const ev = e as Record<string, unknown> & { type: string };
@@ -199,13 +231,66 @@ export class AudioMan {
       case 'wingCrash': this.noise(0.4, 0.2, 700, x, z); break;
       case 'stomp': this.blip(40, 0.45, 'sine', 0.35, 22, x, z); this.noise(0.4, 0.25, 250, x, z); break;
       case 'mechSkillBought': this.blip(760, 0.1, 'square', 0.07); this.blip(1140, 0.15, 'square', 0.06); break;
+      case 'jobStart': this.blip(90, 0.4, 'sawtooth', 0.06, 70); this.noise(0.35, 0.04, 500); break; // machinery spin-up
+      case 'harvested': this.noise(0.5, 0.1, 900); this.blip(520, 0.2, 'triangle', 0.06, 700); break; // grain pour
+      case 'plotBought':
+      case 'sprinklerPlaced':
+      case 'turretPlaced': this.thump(80, 0.14); break;
+      case 'turretRepaired': this.blip(300, 0.15, 'square', 0.07, 500); break;
+      case 'ordered': this.blip(1100, 0.06, 'square', 0.05); this.blip(1400, 0.06, 'square', 0.05); break;
+      case 'freighterSold': for (let i = 0; i < 3; i++) setTimeout(() => this.blip(900 + i * 200, 0.05, 'square', 0.06), i * 70); break;
+      case 'repairTick': this.blip(2000 + (this.musicSeed % 400), 0.03, 'square', 0.025); break; // wrench ratchet
+      case 'cattleKilled': this.blip(160, 0.5, 'sawtooth', 0.1, 70, x, z); break; // cut-off low
+      case 'bunkerDoorHit': {
+        // a whole horde chews the door ~1/s each — throttle to a heartbeat, not a drumroll
+        if (performance.now() > this.doorThumpT) {
+          this.doorThumpT = performance.now() + 450;
+          const h = DATA.world.playerFarm.bunkerHatch;
+          this.blip(60, 0.16, 'sine', 0.12, 30, h.x, h.z);
+        }
+        break;
+      }
     }
   }
 
   /** Music director (§15): day plucks / dusk drones / night percussion layers keyed to surge / Big One theme. */
-  syncAmbient(state: GameState, camYaw = 0): void {
+  syncAmbient(state: GameState, camYaw = 0, walkPhase = 0, dt = 1 / 60): void {
     if (!this.ambientGain || !this.ambient || !this.ctx || !this.musicBus || !this.duskGain) return;
     const t = this.ctx.currentTime;
+
+    // --- footsteps: thump on each foot plant (sin zero-crossings of the gait phase)
+    const s0 = Math.sin(walkPhase);
+    if (Math.sign(s0) !== Math.sign(this.lastFootSin) && Math.abs(this.lastFootSin) > 1e-4) {
+      if (state.player.mode === 'mech' && !state.mech.destroyed) {
+        const ch = state.mech.chassis;
+        const freq = ch === 'workhorse' ? 52 : ch === 'widow' ? 70 : ch === 'jackknife' ? 58 : 62;
+        const gain = ch === 'widow' ? 0.06 : 0.1; // four light taps vs two heavy stomps
+        this.thump(freq, gain * (state.mech.overdriving ? 1.4 : 1));
+      } else if (state.player.mode === 'foot' && state.pilot.alive) {
+        this.noise(0.04, 0.03, 1200);
+      }
+    }
+    this.lastFootSin = s0;
+
+    // --- wind gusts (stronger by day, LFO swell)
+    if (this.windGain) {
+      this.windLfoPhase += dt * 0.35;
+      const gust = 0.5 + 0.5 * Math.sin(this.windLfoPhase) * Math.sin(this.windLfoPhase * 0.37 + 1.3);
+      const base = state.time.phase === 'day' ? 0.014 : 0.006;
+      this.windGain.gain.setTargetAtTime(base * (0.6 + gust), t, 0.4);
+    }
+
+    // --- cattle moo when a live cow is within earshot
+    this.mooT -= dt;
+    if (this.mooT <= 0) {
+      this.mooT = 9 + this.rand() * 14;
+      const me = state.player.mode === 'mech' ? state.mech.pos : state.pilot.pos;
+      const cow = state.cattle.find((c) => !c.dead && Math.hypot(c.pos.x - me.x, c.pos.z - me.z) < 55);
+      if (cow) {
+        this.blip(170, 0.55, 'sawtooth', 0.05, 115, cow.pos.x, cow.pos.z);
+        this.blip(255, 0.4, 'triangle', 0.03, 170, cow.pos.x, cow.pos.z);
+      }
+    }
     const night = state.time.phase === 'night';
     const dayLeft = DATA.time.dayLengthS - state.time.tInPhaseS;
     const dusk = !night && dayLeft <= DATA.time.duskLengthS;

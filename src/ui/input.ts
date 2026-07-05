@@ -44,7 +44,10 @@ export class InputManager {
     window.addEventListener('blur', () => { this.keys.clear(); this.mouseButtons.clear(); });
     el.addEventListener('mousedown', (e) => {
       this.mouseButtons.add(e.button);
-      if (!this.pointerLocked) el.requestPointerLock();
+      if (!this.pointerLocked) {
+        // returns a promise in modern Chrome; rejections (iframe/focus edge cases) are non-fatal
+        try { (el.requestPointerLock() as unknown as Promise<void>)?.catch?.(() => {}); } catch { /* unsupported */ }
+      }
     });
     window.addEventListener('mouseup', (e) => this.mouseButtons.delete(e.button));
     window.addEventListener('mousemove', (e) => {

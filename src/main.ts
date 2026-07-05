@@ -86,6 +86,9 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
       hud.radioSay(`${cfg.spouseName}: Fields won't plant themselves, hon. B by the field. Freighter's here — sell and order before dusk.`, 10);
     }, 3000);
   }
+  document.addEventListener('click', (e) => {
+    if (e.target instanceof HTMLButtonElement) audio.uiClick();
+  }, true);
   window.addEventListener('pointerdown', () => audio.ensure(), { once: true });
   window.addEventListener('keydown', () => audio.ensure(), { once: true });
   input.queueCommand({ c: 'setNames', pilot: cfg.pilotName, spouse: cfg.spouseName });
@@ -319,7 +322,7 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
       hud.setPointerLocked(input.pointerLocked);
       hud.sync(state, 1 / 60);
       minimap.sync(state);
-      audio.syncAmbient(state, gfx.rig.yaw);
+      audio.syncAmbient(state, gfx.rig.yaw, gfx.walkPhase, 1 / 60);
       debug.frame();
     },
   };
