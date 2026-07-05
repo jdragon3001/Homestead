@@ -83,6 +83,11 @@ export function buildTerrain(): THREE.Mesh {
     let roadD = 1e9;
     for (const s of ROADS) roadD = Math.min(roadD, distToSeg(x, z, s.ax, s.az, s.bx, s.bz));
     if (roadD < W.roadHalfWidthM + 3) c.lerp(dirt, smooth(1 - (roadD - W.roadHalfWidthM + 1) / 4));
+    // twin wheel ruts worn darker into the dirt
+    if (Math.abs(roadD - 1.6) < 0.55) c.multiplyScalar(0.88);
+    // meadow patches: second octave of hue drift so fields don't read flat
+    const n2 = Math.sin(x * 0.0071 + 2.0) * Math.cos(z * 0.0064 - 1.2);
+    c.offsetHSL(n2 * 0.012, n2 * 0.05, n2 * 0.02);
     colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));

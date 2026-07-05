@@ -5,6 +5,7 @@ import { DATA } from '../core/data';
 import { roads } from '../sim/world';
 import { toon, toonRamp } from './toon';
 import { terrainHeight } from './terrain';
+import { mergeGeos } from './enemyView';
 import { plankTexture, corrugatedTexture, shingleTexture, dirtTexture, concreteTexture } from './textures';
 
 const W = DATA.world;
@@ -179,42 +180,137 @@ function scatterProps(g: THREE.Group): void {
     return true;
   };
 
-  // instanced trees: trunk + 2-cone canopy
-  const COUNT = 170;
-  const trunkGeo = new THREE.CylinderGeometry(0.5, 0.75, 4, 7);
-  trunkGeo.translate(0, 2, 0);
-  const canGeo1 = new THREE.ConeGeometry(3.4, 6.5, 8);
-  canGeo1.translate(0, 7, 0);
-  const canGeo2 = new THREE.ConeGeometry(2.4, 4.5, 8);
-  canGeo2.translate(0, 10.6, 0);
+  // instanced pines: trunk + 3-tier canopy w/ per-instance hue variation
+  const COUNT = 300;
+  const trunkGeo = new THREE.CylinderGeometry(0.42, 0.8, 4.6, 7);
+  trunkGeo.translate(0, 2.2, 0);
+  const canGeo1 = new THREE.ConeGeometry(3.9, 5.4, 8);
+  canGeo1.translate(0, 6.4, 0);
+  const canGeo2 = new THREE.ConeGeometry(2.9, 4.6, 8);
+  canGeo2.translate(0, 9.6, 0);
+  const canGeo3 = new THREE.ConeGeometry(1.7, 3.4, 7);
+  canGeo3.translate(0, 12.6, 0);
   const trunks = new THREE.InstancedMesh(trunkGeo, toon(0x7a5a3a), COUNT);
-  const can1 = new THREE.InstancedMesh(canGeo1, toon(0x4f8a46), COUNT);
-  const can2 = new THREE.InstancedMesh(canGeo2, toon(0x5d9c50), COUNT);
-  trunks.castShadow = can1.castShadow = can2.castShadow = true;
+  const can1 = new THREE.InstancedMesh(canGeo1, toon(0xffffff), COUNT);
+  const can2 = new THREE.InstancedMesh(canGeo2, toon(0xffffff), COUNT);
+  const can3 = new THREE.InstancedMesh(canGeo3, toon(0xffffff), COUNT);
+  trunks.castShadow = can1.castShadow = can2.castShadow = true; // top tier shadow skipped (invisible, saves fill)
   const m4 = new THREE.Matrix4();
+  const col = new THREE.Color();
+  const treeGreens = [0x4f8a46, 0x5d9c50, 0x467e52, 0x6aa04e, 0x3f7a48];
   let placed = 0, guard = 0;
-  while (placed < COUNT && guard++ < 4000) {
+  while (placed < COUNT && guard++ < 8000) {
     const a = prnd() * Math.PI * 2;
     // cluster along the tree line (§2.1 landmarks) + scattered
-    const rr = placed < 60 ? R - 120 - prnd() * 60 : 120 + prnd() * (R - 200);
+    const rr = placed < 110 ? R - 120 - prnd() * 60 : 120 + prnd() * (R - 200);
     const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
     if (!clearOf(x, z, 130) || !roadClear(x, z)) continue;
-    const s = 0.7 + prnd() * 0.9;
+    const s = 0.65 + prnd() * 1.05;
     m4.makeRotationY(prnd() * Math.PI * 2);
     m4.scale(new THREE.Vector3(s, s * (0.85 + prnd() * 0.4), s));
     m4.setPosition(x, terrainHeight(x, z), z);
     trunks.setMatrixAt(placed, m4);
     can1.setMatrixAt(placed, m4);
     can2.setMatrixAt(placed, m4);
+    can3.setMatrixAt(placed, m4);
+    col.setHex(treeGreens[Math.floor(prnd() * treeGreens.length)]!);
+    can1.setColorAt(placed, col);
+    can2.setColorAt(placed, col.clone().multiplyScalar(1.12));
+    can3.setColorAt(placed, col.clone().multiplyScalar(1.22));
     placed++;
   }
-  trunks.count = can1.count = can2.count = placed;
-  g.add(trunks, can1, can2);
+  trunks.count = can1.count = can2.count = can3.count = placed;
+  g.add(trunks, can1, can2, can3);
+
+  // grass tufts: 3 thin crossed cones merged, ~4500 instances, hue matches terrain patches
+  const blade = () => {
+    const c = new THREE.ConeGeometry(0.09, 0.5, 4);
+    c.translate(0, 0.25, 0);
+    return c;
+  };
+  const b1 = blade();
+  const b2 = blade(); b2.rotateZ(0.35); b2.translate(0.22, 0, 0.08);
+  const b3 = blade(); b3.rotateZ(-0.3); b3.translate(-0.2, 0, -0.1);
+  const tuftGeo = mergeGeos([b1, b2, b3]);
+  const TUFTS = 6000;
+  const tufts = new THREE.InstancedMesh(tuftGeo, toon(0xffffff), TUFTS);
+  tufts.receiveShadow = true;
+  const gGrass = new THREE.Color(0x67a355), gDry = new THREE.Color(0x93a656);
+  let tp = 0; guard = 0;
+  while (tp < TUFTS && guard++ < 20000) {
+    const a = prnd() * Math.PI * 2;
+    const rr = Math.sqrt(prnd()) * (R - 30);
+    const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+    if (!roadClear(x, z)) continue;
+    const s = 0.6 + prnd() * 0.9;
+    m4.makeRotationY(prnd() * Math.PI * 2);
+    m4.scale(new THREE.Vector3(s, s * (0.8 + prnd() * 0.6), s));
+    m4.setPosition(x, terrainHeight(x, z) - 0.05, z);
+    tufts.setMatrixAt(tp, m4);
+    const n = 0.5 + 0.5 * Math.sin(x * 0.043 + z * 0.037) * Math.sin(x * 0.019 - z * 0.027);
+    col.copy(gGrass).lerp(gDry, n * 0.6).multiplyScalar(0.72 + prnd() * 0.2);
+    tufts.setColorAt(tp, col);
+    tp++;
+  }
+  tufts.count = tp;
+  g.add(tufts);
+
+  // wildflowers: stem + colored head, sparse pops of color
+  const stem = new THREE.CylinderGeometry(0.035, 0.035, 0.55, 4);
+  stem.translate(0, 0.28, 0);
+  const head = new THREE.IcosahedronGeometry(0.16, 0);
+  head.translate(0, 0.62, 0);
+  const flowerGeo = mergeGeos([stem, head]);
+  const FLOWERS = 700;
+  const flowers = new THREE.InstancedMesh(flowerGeo, toon(0xffffff), FLOWERS);
+  const petals = [0xf2e6b8, 0xe8b8d8, 0xd8e8f8, 0xf0d060, 0xc8a8e8];
+  let fp = 0; guard = 0;
+  while (fp < FLOWERS && guard++ < 6000) {
+    const a = prnd() * Math.PI * 2;
+    const rr = Math.sqrt(prnd()) * (R - 40);
+    const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+    if (!roadClear(x, z)) continue;
+    const s = 0.8 + prnd() * 0.8;
+    m4.makeRotationY(prnd() * Math.PI * 2);
+    m4.scale(new THREE.Vector3(s, s, s));
+    m4.setPosition(x, terrainHeight(x, z), z);
+    flowers.setMatrixAt(fp, m4);
+    col.setHex(petals[Math.floor(prnd() * petals.length)]!);
+    flowers.setColorAt(fp, col);
+    fp++;
+  }
+  flowers.count = fp;
+  g.add(flowers);
+
+  // bushes: two fused spheres, hedge-green
+  const bs1 = new THREE.SphereGeometry(0.9, 7, 5); bs1.scale(1, 0.72, 1); bs1.translate(0, 0.5, 0);
+  const bs2 = new THREE.SphereGeometry(0.65, 7, 5); bs2.scale(1, 0.7, 1); bs2.translate(0.6, 0.38, 0.2);
+  const bushGeo = mergeGeos([bs1, bs2]);
+  const BUSHES = 140;
+  const bushes = new THREE.InstancedMesh(bushGeo, toon(0xffffff), BUSHES);
+  bushes.castShadow = true;
+  let bp = 0; guard = 0;
+  while (bp < BUSHES && guard++ < 4000) {
+    const a = prnd() * Math.PI * 2;
+    const rr = 90 + prnd() * (R - 130);
+    const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+    if (!clearOf(x, z, 100) || !roadClear(x, z)) continue;
+    const s = 0.8 + prnd() * 1.4;
+    m4.makeRotationY(prnd() * Math.PI * 2);
+    m4.scale(new THREE.Vector3(s, s, s));
+    m4.setPosition(x, terrainHeight(x, z), z);
+    bushes.setMatrixAt(bp, m4);
+    col.setHex(0x4e8a4a).offsetHSL((prnd() - 0.5) * 0.04, 0, (prnd() - 0.5) * 0.1);
+    bushes.setColorAt(bp, col);
+    bp++;
+  }
+  bushes.count = bp;
+  g.add(bushes);
 
   // rocks
   const ROCKS = 70;
   const rockGeo = new THREE.DodecahedronGeometry(1.4, 0);
-  const rocks = new THREE.InstancedMesh(rockGeo, toon(0x8a8577), ROCKS);
+  const rocks = new THREE.InstancedMesh(rockGeo, toon(0xffffff), ROCKS);
   rocks.castShadow = true;
   let rp = 0; guard = 0;
   while (rp < ROCKS && guard++ < 2000) {
@@ -227,6 +323,8 @@ function scatterProps(g: THREE.Group): void {
     m4.scale(new THREE.Vector3(s, s * 0.7, s));
     m4.setPosition(x, terrainHeight(x, z) - 0.3, z);
     rocks.setMatrixAt(rp, m4);
+    col.setHex(0x8a8577).offsetHSL((prnd() - 0.5) * 0.03, 0, (prnd() - 0.5) * 0.16);
+    rocks.setColorAt(rp, col);
     rp++;
   }
   rocks.count = rp;

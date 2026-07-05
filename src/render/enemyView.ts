@@ -41,7 +41,7 @@ function spitterGeo(): THREE.BufferGeometry {
   return mergeGeos([body, sac, ...legSet(6, 0.8, 0.65, 0.8, 0.09)]);
 }
 
-function mergeGeos(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
+export function mergeGeos(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
   // minimal merge (positions+normals) to avoid importing BufferGeometryUtils
   const nonIndexed = geos.map((g) => g.toNonIndexed());
   let total = 0;
