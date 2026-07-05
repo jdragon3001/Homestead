@@ -8,15 +8,28 @@ import { terrainHeight } from './terrain';
 
 const MAX = DATA.spawn.concurrentCap + 50;
 
+function legSet(count: number, r: number, y: number, len: number, thick = 0.06): THREE.BufferGeometry[] {
+  // splayed stick legs around the body — static geo; the waddle roll sells the walk
+  const legs: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < count; i++) {
+    const side = i % 2 === 0 ? 1 : -1;
+    const t = (Math.floor(i / 2) / Math.max(1, Math.ceil(count / 2) - 1) - 0.5) * 1.4;
+    const leg = new THREE.CylinderGeometry(thick, thick * 0.5, len, 4);
+    leg.rotateZ(side * 0.9);
+    leg.translate(side * (r + len * 0.32), y - len * 0.28, t * r);
+    legs.push(leg);
+  }
+  return legs;
+}
+
 function skitterGeo(): THREE.BufferGeometry {
-  // chunky beetle: body + head lump fused into one geometry for instancing
+  // chunky beetle: body + head lump + six stick legs fused for instancing
   const body = new THREE.SphereGeometry(0.55, 8, 6);
   body.scale(1, 0.62, 1.25);
   body.translate(0, 0.42, 0);
   const head = new THREE.SphereGeometry(0.3, 6, 5);
   head.translate(0, 0.35, 0.62);
-  const merged = mergeGeos([body, head]);
-  return merged;
+  return mergeGeos([body, head, ...legSet(6, 0.5, 0.42, 0.55)]);
 }
 
 function spitterGeo(): THREE.BufferGeometry {
@@ -25,7 +38,7 @@ function spitterGeo(): THREE.BufferGeometry {
   body.translate(0, 0.65, 0);
   const sac = new THREE.SphereGeometry(0.55, 8, 6);
   sac.translate(0, 1.15, -0.55);
-  return mergeGeos([body, sac]);
+  return mergeGeos([body, sac, ...legSet(6, 0.8, 0.65, 0.8, 0.09)]);
 }
 
 function mergeGeos(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
@@ -59,7 +72,7 @@ function bruiserGeo(): THREE.BufferGeometry {
   plateL.translate(-1.4, 1.3, 0);
   const plateR = new THREE.BoxGeometry(0.3, 1.2, 1.8);
   plateR.translate(1.4, 1.3, 0);
-  return mergeGeos([body, head, plateL, plateR]);
+  return mergeGeos([body, head, plateL, plateR, ...legSet(4, 1.1, 1.1, 1.3, 0.16)]);
 }
 
 function shriekerGeo(): THREE.BufferGeometry {
@@ -80,7 +93,7 @@ function burrowerGeo(): THREE.BufferGeometry {
     seg.translate(0, 0.8, -i * 0.9);
     segs.push(seg);
   }
-  return mergeGeos(segs);
+  return mergeGeos([...segs, ...legSet(6, 0.7, 0.55, 0.6, 0.07)]);
 }
 
 function broodmotherGeo(): THREE.BufferGeometry {
@@ -89,7 +102,7 @@ function broodmotherGeo(): THREE.BufferGeometry {
   body.translate(0, 1.9, 0);
   const sac = new THREE.SphereGeometry(1.4, 8, 6);
   sac.translate(0, 2.6, -1.8);
-  return mergeGeos([body, sac]);
+  return mergeGeos([body, sac, ...legSet(6, 2.0, 1.6, 1.8, 0.18)]);
 }
 
 function bigOneGeo(): THREE.BufferGeometry {
@@ -198,9 +211,12 @@ export class EnemyView {
         this.dummy.position.y = groundY + Math.sin(timeS * 6 + e.id) * 0.05;
       } else {
         const skitterScale = e.kind === 'skitter' ? 1 : e.kind === 'spitter' ? 1.4 : 1;
-        const bob = Math.abs(Math.sin(timeS * (e.kind === 'skitter' ? 14 : 6) + e.id * 1.7)) * 0.08;
+        const gaitHz = e.kind === 'skitter' ? 14 : e.kind === 'shrieker' ? 0 : 6;
+        const bob = Math.abs(Math.sin(timeS * gaitHz + e.id * 1.7)) * 0.08;
         this.dummy.scale.setScalar(skitterScale);
         this.dummy.position.y = groundY + bob;
+        // waddle roll: rocks side to side with the gait — reads as legs working
+        if (gaitHz > 0) this.dummy.rotation.z = Math.sin(timeS * gaitHz + e.id * 1.7) * (e.kind === 'big_one' ? 0.03 : 0.09);
         // shriekers fly (§6) — wing crash puts them on the deck
         if (e.kind === 'shrieker' && e.flying) {
           this.dummy.position.y = groundY + 7 + Math.sin(timeS * 2.2 + e.id) * 0.8;

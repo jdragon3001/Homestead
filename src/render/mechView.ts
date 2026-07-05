@@ -55,9 +55,15 @@ export function buildMech(chassis = 'workhorse'): MechView {
       shin.position.y = -0.65 * look.legScaleY;
       const foot = plate(1.3, 0.5, 2.1, dark);
       foot.position.set(0, -1.35 * look.legScaleY, 0.25);
-      knee.add(shin, foot);
+      // hydraulic piston + toe cleats (G12e greebles)
+      const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 1.5 * look.legScaleY, 5), toon(0xb8b8c0));
+      piston.position.set(side * 0.52, -0.8 * look.legScaleY, 0.45);
+      piston.rotation.x = 0.28;
+      const cleat = plate(1.3, 0.16, 0.3, 0x2d2d2d);
+      cleat.position.set(0, -1.55 * look.legScaleY, 1.1);
+      knee.add(shin, foot, cleat);
       knees.push(knee);
-      leg.add(hip, thigh, knee);
+      leg.add(hip, thigh, piston, knee);
       legGroups[key] = leg;
       root.add(leg);
     }
@@ -84,7 +90,27 @@ export function buildMech(chassis = 'workhorse'): MechView {
   patch1.position.set(1.0, 5.2 + dy, 1.32);
   const patch2 = plate(0.9, 1.2, 0.12, 0x8a6a3f);
   patch2.position.set(-1.2, 4.2 + dy, 1.32);
-  cab.add(chest, belly, window, cap, exhaust, exhaust2, patch1, patch2);
+  // greebles (G12e): antenna, vents, panel lines, beacon, hitch — the farm-machine dressing
+  const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 2.2, 5), toon(0x2d2d2d));
+  antenna.position.set(look.cabW / 2 - 0.3, look.cabY + 2.4, -0.6);
+  const antennaTip = new THREE.Mesh(new THREE.SphereGeometry(0.09, 5, 4), new THREE.MeshBasicMaterial({ color: 0xd84a3a }));
+  antennaTip.position.set(look.cabW / 2 - 0.3, look.cabY + 3.5, -0.6);
+  const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.28, 8), new THREE.MeshBasicMaterial({ color: 0xe8a33c }));
+  beacon.position.set(0, look.cabY + 1.9, -0.5);
+  const vents: THREE.Mesh[] = [];
+  for (let vi = 0; vi < 3; vi++) {
+    const v = plate(0.5, 0.14, 0.1, 0x2a2a2a);
+    v.position.set(look.cabW / 2 + 0.01, look.cabY + 0.6 - vi * 0.32, -0.4);
+    v.rotation.y = Math.PI / 2;
+    vents.push(v);
+  }
+  const seam1 = plate(0.06, look.cabH * 0.9, 0.05, 0x4a3a28);
+  seam1.position.set(-look.cabW * 0.22, look.cabY, 1.31);
+  const seam2 = plate(look.cabW * 0.9, 0.06, 0.05, 0x4a3a28);
+  seam2.position.set(0, look.cabY - 0.75, 1.31);
+  const hitch = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.09, 6, 10), toon(0x555555));
+  hitch.position.set(0, look.cabY - 1.6, -1.5);
+  cab.add(chest, belly, window, cap, exhaust, exhaust2, patch1, patch2, antenna, antennaTip, beacon, seam1, seam2, hitch, ...vents);
   root.add(cab);
 
   const lArm = new THREE.Group();
