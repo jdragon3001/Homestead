@@ -37,6 +37,7 @@ export class GameRenderer {
   walkPhase = 0; // exposed for footstep audio sync (G12c)
   private allyViews = new Map<number, MechView>();
   private lastPos = { x: 0, z: 0 };
+  private millFans: THREE.Object3D[] | null = null;
   private clock = new THREE.Clock();
 
   constructor(container: HTMLElement) {
@@ -181,6 +182,12 @@ export class GameRenderer {
     this.lastPos = { x: focus.x, z: focus.z };
 
     this.sky.sync(state, focus.x, focus.z);
+    // windmill fans idle in the breeze (render-only)
+    if (!this.millFans) {
+      this.millFans = [];
+      this.world.traverse((o) => { if (o.name === 'millFan') this.millFans!.push(o); });
+    }
+    for (const f of this.millFans) f.rotation.z += 0.014; // ~0.85 rad/s at 60fps
     const domeMat = this.dome.material as THREE.ShaderMaterial;
     domeMat.uniforms['uTime']!.value = performance.now() / 1000;
     domeMat.uniforms['uNight']!.value = this.sky.nightAmount;

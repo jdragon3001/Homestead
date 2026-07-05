@@ -126,7 +126,92 @@ function farmCompound(g: THREE.Group, fx: number, fz: number, interactive: boole
     g.add(houseBoards, barnBoards);
     scarables.push({ mesh: house, boards: houseBoards }, { mesh: barn, boards: barnBoards });
   }
-  g.add(house, roof, porch, barn, barnRoof, doorFrame, doorDark, trimX, trimX2, silo, cap, hatch, stripe, fence);
+  // GFX-3 dressing: the details that make it a home, not a box kit
+  const trim = toon(0xf0e6ce);
+  // farmhouse: chimney, porch roof on posts, front door, window frames, gable trim
+  const chimney = box(texToon(0x9a6a52, plankTexture(), [1, 2]), 1.3, 4.4, 1.3, fx + 13.2, 7.4, fz + 26.6);
+  const porchRoof = new THREE.Mesh(new THREE.BoxGeometry(7, 0.3, 3.6), texToon(0xa8543a, shingleTexture(), [3, 1]));
+  porchRoof.position.set(fx + 10, 4.6, fz + 19.8);
+  porchRoof.rotation.x = 0.18;
+  porchRoof.castShadow = true;
+  g.add(porchRoof);
+  for (const px of [-2.9, 2.9]) g.add(box(trim, 0.28, 4.1, 0.28, fx + 10 + px, 2.1, fz + 18.6));
+  const frontDoor = box(toon(0x7a4a30), 1.5, 2.6, 0.15, fx + 10, 1.3, fz + 21.08);
+  for (const [wx] of [[-3], [3]] as const) {
+    g.add(box(trim, 2.0, 0.18, 0.2, fx + 10 + wx, 3.85, fz + 21.1)); // header
+    g.add(box(trim, 2.0, 0.18, 0.2, fx + 10 + wx, 1.75, fz + 21.1)); // sill
+    g.add(box(toon(0x476a4a), 0.4, 1.9, 0.14, fx + 10 + wx - 1.15, 2.8, fz + 21.08)); // shutters
+    g.add(box(toon(0x476a4a), 0.4, 1.9, 0.14, fx + 10 + wx + 1.15, 2.8, fz + 21.08));
+  }
+  // barn: X cross-brace, hayloft door, ridge cap, lantern
+  const braceMat = toon(0xe8dcc0);
+  for (const rot of [0.62, -0.62]) {
+    const brace = box(braceMat, 0.4, 9.5, 0.24, fx - 40, 4.4, fz + 7.18);
+    brace.rotation.z = rot;
+    g.add(brace);
+  }
+  const loft = box(toon(0x5a3a28), 2.4, 2.2, 0.2, fx - 40, 8.6, fz + 7.15);
+  g.add(box(trim, 3.0, 0.3, 0.3, fx - 40, 9.9, fz + 7.15));
+  const ridge = box(toon(0x6a201c), 0.8, 0.5, 17, fx - 40, 14.05, fz);
+  const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd890 }));
+  lantern.name = 'window'; // rides the night-glow toggle
+  lantern.position.set(fx - 44.6, 6.9, fz + 7.3);
+  // silo: hoop bands + ladder + fill chute
+  const bandMat = toon(0x7d858e);
+  for (let b = 0; b < 4; b++) {
+    const band = new THREE.Mesh(new THREE.TorusGeometry(3.56, 0.09, 6, 20), bandMat);
+    band.rotation.x = Math.PI / 2;
+    band.position.set(fx - 15, 2.5 + b * 3.4, fz - 20);
+    g.add(band);
+  }
+  const ladder = new THREE.Group();
+  for (let r = 0; r < 9; r++) {
+    const rung = box(bandMat, 0.7, 0.08, 0.08, 0, 1.2 + r * 1.5, 0);
+    ladder.add(rung);
+  }
+  for (const lx of [-0.35, 0.35]) ladder.add(box(bandMat, 0.09, 14, 0.09, lx, 7, 0));
+  ladder.position.set(fx - 15 + 3.62, 0, fz - 20);
+  const chute = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.34, 4.5, 7), bandMat);
+  chute.position.set(fx - 17.6, 12.4, fz - 21.8);
+  chute.rotation.z = 0.7;
+  // windmill: lattice tower + fan (farm silhouette essential)
+  const mill = new THREE.Group();
+  const mLegMat = toon(0x8b7355);
+  for (const [mx, mz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+    const leg = box(mLegMat, 0.22, 11, 0.22, mx * 1.1, 5.5, mz * 1.1);
+    leg.rotation.z = -mx * 0.09;
+    leg.rotation.x = mz * 0.09;
+    mill.add(leg);
+  }
+  mill.add(box(mLegMat, 2.6, 0.2, 0.2, 0, 3.6, 0), box(mLegMat, 0.2, 0.2, 2.6, 0, 3.6, 0));
+  mill.add(box(mLegMat, 1.9, 0.2, 0.2, 0, 7.2, 0), box(mLegMat, 0.2, 0.2, 1.9, 0, 7.2, 0));
+  const fan = new THREE.Group();
+  fan.name = 'millFan';
+  const bladeMat = toon(0xc9cfd4);
+  for (let bl = 0; bl < 8; bl++) {
+    const bld = new THREE.Mesh(new THREE.BoxGeometry(0.5, 2.6, 0.06), bladeMat);
+    bld.position.y = 1.5;
+    const hold = new THREE.Group();
+    hold.add(bld);
+    hold.rotation.z = (bl / 8) * Math.PI * 2;
+    fan.add(hold);
+  }
+  const hub = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 6), toon(0x6a7078));
+  fan.add(hub);
+  fan.position.set(0, 11.4, 0.9);
+  const vane = box(bladeMat, 0.08, 0.9, 1.6, 0, 11.2, -1.6);
+  mill.add(fan, vane);
+  mill.position.set(fx + 32, terrainHeight(fx + 32, fz - 18), fz - 18);
+  g.add(mill);
+  // stacked hay by the barn + feed troughs in the paddock
+  const hayTex = toon(0xdfb84f);
+  const bale2 = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 1.6, 10), hayTex);
+  bale2.rotation.z = Math.PI / 2;
+  bale2.position.set(fx - 26.5, 3.1, fz - 11.2);
+  bale2.castShadow = true;
+  const trough = box(toon(0x7a5a3a), 4, 0.6, 1.2, fx + 55, 0.35, fz - 25);
+  g.add(house, roof, porch, barn, barnRoof, doorFrame, doorDark, trimX, trimX2, silo, cap, hatch, stripe, fence,
+    chimney, frontDoor, loft, ridge, lantern, ladder, chute, bale2, trough);
 
   // anchor points (§2.2): scarecrow + 3 heavy posts per farm — brace spots for G4
   const anchorMat = toon(0x6b5233);
