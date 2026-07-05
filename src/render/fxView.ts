@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { DATA } from '../core/data';
 import type { GameState } from '../sim/state';
+import { terrainHeight } from './terrain';
 import type { SimEvent } from '../sim/events';
 
 const V = DATA.vfx;
@@ -52,12 +53,12 @@ export class FxView {
         const x = e['x'] as number, z = e['z'] as number;
         const len = 30;
         const tr = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, len), this.tracerMat);
-        tr.position.set(x + Math.sin(yaw) * len * 0.5, 4.5, z + Math.cos(yaw) * len * 0.5);
+        tr.position.set(x + Math.sin(yaw) * len * 0.5, terrainHeight(x, z) + 4.5, z + Math.cos(yaw) * len * 0.5);
         tr.rotation.y = yaw;
         this.scene.add(tr);
         this.tracers.push({ mesh: tr, t: V.tracerS, max: V.tracerS });
         const fl = new THREE.Mesh(new THREE.SphereGeometry(0.5, 6, 6), this.tracerMat);
-        fl.position.set(x + Math.sin(yaw) * 2, 4.5, z + Math.cos(yaw) * 2);
+        fl.position.set(x + Math.sin(yaw) * 2, terrainHeight(x, z) + 4.5, z + Math.cos(yaw) * 2);
         this.scene.add(fl);
         this.flashes.push({ mesh: fl, t: V.muzzleFlashS, max: V.muzzleFlashS });
         break;
@@ -65,7 +66,7 @@ export class FxView {
       case 'flame': {
         this.flameT = 0.12;
         const yaw = e['yaw'] as number;
-        this.flame.position.set((e['x'] as number) + Math.sin(yaw) * 8, 4.2, (e['z'] as number) + Math.cos(yaw) * 8);
+        this.flame.position.set((e['x'] as number) + Math.sin(yaw) * 8, terrainHeight(e['x'] as number, e['z'] as number) + 4.2, (e['z'] as number) + Math.cos(yaw) * 8);
         this.flame.rotation.set(Math.PI / 2, 0, -yaw, 'YXZ');
         break;
       }
@@ -75,7 +76,7 @@ export class FxView {
         this.decalIdx = (this.decalIdx + 1) % V.decalCap;
         d.material = this.ichorMat;
         d.visible = true;
-        d.position.set((e['x'] as number) + (Math.random() - 0.5) * 1.4, 0.02 + this.decalIdx * 0.00001, (e['z'] as number) + (Math.random() - 0.5) * 1.4);
+        d.position.set((e['x'] as number) + (Math.random() - 0.5) * 1.4, terrainHeight(e['x'] as number, e['z'] as number) + 0.02 + this.decalIdx * 0.00001, (e['z'] as number) + (Math.random() - 0.5) * 1.4);
         d.scale.setScalar(0.6 + Math.random() * 1.2);
         break;
       }
@@ -86,7 +87,7 @@ export class FxView {
           new THREE.SphereGeometry(1, 12, 10),
           new THREE.MeshBasicMaterial({ color: e.type === 'explosion' ? 0xffa93c : 0x6cff4c, transparent: true, opacity: 0.8, depthWrite: false }),
         );
-        b.position.set(e['x'] as number, 2, e['z'] as number);
+        b.position.set(e['x'] as number, terrainHeight(e['x'] as number, e['z'] as number) + 2, e['z'] as number);
         b.userData['r'] = r;
         this.scene.add(b);
         this.booms.push({ mesh: b, t: 0.35, max: 0.35 });
@@ -95,7 +96,7 @@ export class FxView {
         this.decalIdx = (this.decalIdx + 1) % V.decalCap;
         d.material = new THREE.MeshBasicMaterial({ color: 0x1c1a14, transparent: true, opacity: 0.7, depthWrite: false });
         d.visible = true;
-        d.position.set(e['x'] as number, 0.02, e['z'] as number);
+        d.position.set(e['x'] as number, terrainHeight(e['x'] as number, e['z'] as number) + 0.02, e['z'] as number);
         d.scale.setScalar(r * 0.8);
         break;
       }
@@ -132,7 +133,7 @@ export class FxView {
       if (!m) {
         m = new THREE.Mesh(new THREE.CircleGeometry(DATA.enemies.spitter.acidPoolRadiusM, 14), this.acidMat.clone());
         m.rotation.x = -Math.PI / 2;
-        m.position.set(pool.x, 0.04, pool.z);
+        m.position.set(pool.x, terrainHeight(pool.x, pool.z) + 0.04, pool.z);
         m.renderOrder = 2;
         this.scene.add(m);
         this.acidMeshes.set(pool.id, m);
@@ -149,6 +150,6 @@ export class FxView {
       }
     }
     this.acidLight.intensity = lightOn ? 40 : 0;
-    if (lightOn) this.acidLight.position.set(lightX, 1.5, lightZ);
+    if (lightOn) this.acidLight.position.set(lightX, terrainHeight(lightX, lightZ) + 1.5, lightZ);
   }
 }

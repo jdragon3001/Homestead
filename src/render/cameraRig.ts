@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { DATA } from '../core/data';
 import type { GameState } from '../sim/state';
+import { terrainHeight } from './terrain';
 
 const C = DATA.world.camera;
 
@@ -29,9 +30,14 @@ export class CameraRig {
       -Math.sin(this.pitch),
       Math.cos(this.yaw) * Math.cos(this.pitch),
     );
-    const planeY = 1.2; // vermin body height — where shots should land
-    let t = dir.y < -0.02 ? (planeY - o.y) / dir.y : 60;
-    t = Math.max(10, Math.min(150, t));
+    // vermin body height above local terrain — 2 refinement passes for hills
+    let t = 60;
+    for (let pass = 0; pass < 2; pass++) {
+      const gx = o.x + dir.x * t, gz = o.z + dir.z * t;
+      const planeY = terrainHeight(gx, gz) + 1.2;
+      t = dir.y < -0.02 ? (planeY - o.y) / dir.y : 60;
+      t = Math.max(10, Math.min(150, t));
+    }
     const tx = o.x + dir.x * t;
     const tz = o.z + dir.z * t;
     if (Math.hypot(tx - p.x, tz - p.z) < 4) return this.yaw; // aiming at own feet: keep camera yaw
@@ -51,7 +57,8 @@ export class CameraRig {
 
     const right = new THREE.Vector3(-Math.cos(this.yaw), 0, Math.sin(this.yaw)).multiplyScalar(side); // fwd×up
     // pivot sits beside the shoulder so the hull stays out of screen center
-    const head = new THREE.Vector3(target.x, headY + (mech ? 1.2 : 0.2), target.z).add(right);
+    const groundY = terrainHeight(target.x, target.z);
+    const head = new THREE.Vector3(target.x, groundY + headY + (mech ? 1.2 : 0.2), target.z).add(right);
     const back = new THREE.Vector3(
       Math.sin(this.yaw) * Math.cos(this.pitch),
       -Math.sin(this.pitch),
@@ -69,7 +76,8 @@ export class CameraRig {
     if (hits.length > 0 && hits[0]!.distance < dist) {
       desired = head.clone().add(dir.multiplyScalar(Math.max(0.4, hits[0]!.distance - 0.3)));
     }
-    if (desired.y < 0.4) desired.y = 0.4;
+    const floorY = terrainHeight(desired.x, desired.z) + 0.5;
+    if (desired.y < floorY) desired.y = floorY;
 
     // trauma shake
     this.trauma = Math.max(0, this.trauma - dt * 1.6);

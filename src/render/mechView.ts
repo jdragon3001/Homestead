@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import type { GameState } from '../sim/state';
 import { toon } from './toon';
+import { terrainHeight } from './terrain';
 
 export interface MechView {
   root: THREE.Group;
@@ -89,7 +90,7 @@ export function buildMech(): MechView {
     // walk cycle: leg swing + body bob (dragging when crawling)
     lLeg.rotation.x = Math.sin(walkPhase) * (crawling ? 0.15 : 0.5);
     rLeg.rotation.x = -Math.sin(walkPhase) * (crawling ? 0.15 : 0.5);
-    root.position.y = crawling ? -1.6 : Math.abs(Math.sin(walkPhase)) * 0.12;
+    root.position.y = terrainHeight(m.pos.x, m.pos.z) + (crawling ? -1.6 : Math.abs(Math.sin(walkPhase)) * 0.12);
     root.rotation.x = crawling ? 0.35 : 0;
     root.visible = !m.destroyed;
 
@@ -134,7 +135,7 @@ export function buildPilot(): { root: THREE.Group; sync(state: GameState, walkPh
     sync(state: GameState) {
       const p = state.pilot;
       root.visible = state.player.mode === 'foot' && p.alive;
-      root.position.set(p.pos.x, 0, p.pos.z);
+      root.position.set(p.pos.x, terrainHeight(p.pos.x, p.pos.z), p.pos.z);
       root.rotation.y = p.yaw;
     },
   };

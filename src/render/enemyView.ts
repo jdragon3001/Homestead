@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { DATA } from '../core/data';
 import type { GameState } from '../sim/state';
 import { toonRamp } from './toon';
+import { terrainHeight } from './terrain';
 
 const MAX = DATA.spawn.concurrentCap + 50;
 
@@ -80,23 +81,23 @@ export class EnemyView {
       if (i >= MAX) continue;
       counts[e.kind] = i + 1;
       const def = DATA.enemies[e.kind as keyof typeof DATA.enemies];
-      this.dummy.position.set(e.pos.x, 0, e.pos.z);
+      const groundY = terrainHeight(e.pos.x, e.pos.z);
+      this.dummy.position.set(e.pos.x, groundY, e.pos.z);
       this.dummy.rotation.set(0, e.yaw, 0);
       if (e.dead) {
         this.dummy.scale.set(1.15, 0.28, 1.15); // squashed corpse
         this.dummy.rotation.z = 0.4;
       } else if (e.crawling) {
         this.dummy.scale.set(1, 0.55, 1); // dragging low
-        const drag = Math.sin(timeS * 6 + e.id) * 0.05;
-        this.dummy.position.y = drag;
+        this.dummy.position.y = groundY + Math.sin(timeS * 6 + e.id) * 0.05;
       } else {
         const skitterScale = e.kind === 'skitter' ? 1 : 1.4;
         const bob = Math.abs(Math.sin(timeS * (e.kind === 'skitter' ? 14 : 6) + e.id * 1.7)) * 0.08;
         this.dummy.scale.setScalar(skitterScale);
-        this.dummy.position.y = bob;
+        this.dummy.position.y = groundY + bob;
       }
       if (e.attached) {
-        this.dummy.position.y = 2.2 + Math.sin(e.id) * 1.2; // clinging to the hull
+        this.dummy.position.y = terrainHeight(state.mech.pos.x, state.mech.pos.z) + 2.2 + Math.sin(e.id) * 1.2; // clinging to the hull
         this.dummy.rotation.x = -0.8;
       }
       this.dummy.updateMatrix();

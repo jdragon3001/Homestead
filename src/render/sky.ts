@@ -1,4 +1,5 @@
-// Day/night lighting driven by sim time. Warm day → cold moonlit blue night (Overview §2).
+// Day/night lighting + skydome driven by sim time. Warm day → orange dusk → cold moonlit
+// night (Overview §2). Gradient dome, sun/moon discs, stars, drifting clouds.
 import * as THREE from 'three';
 import { DATA } from '../core/data';
 import type { GameState } from '../sim/state';
@@ -12,6 +13,13 @@ export class Sky {
   private nightFog = new THREE.Color(0x111a2c);
   /** 0=day 1=night, smoothed across dusk for shaders/UI. */
   nightAmount = 0;
+  private dome: THREE.Mesh;
+  private domeMat: THREE.ShaderMaterial;
+  private sunDisc: THREE.Mesh;
+  private moonDisc: THREE.Mesh;
+  private stars: THREE.Points;
+  private starsMat: THREE.PointsMaterial;
+  private clouds: THREE.Group;
 
   constructor(private scene: THREE.Scene) {
     this.sun = new THREE.DirectionalLight(0xfff2d8, 2.6);
@@ -24,8 +32,88 @@ export class Sky {
     cam.far = 800;
     this.ambient = new THREE.HemisphereLight(0xcfe8ff, 0x6a8a5a, 0.9);
     scene.add(this.sun, this.sun.target, this.ambient);
-    scene.fog = new THREE.Fog(this.dayFog.clone(), 350, 1400);
-    scene.background = this.dayFog.clone();
+    scene.fog = new THREE.Fog(this.dayFog.clone(), 350, 1600);
+
+    // gradient skydome (outside the energy dome)
+    this.domeMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        uTop: { value: new THREE.Color(0x5a9fd6) },
+        uHorizon: { value: new THREE.Color(0xcfe3ea) },
+        uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+        uSunGlow: { value: new THREE.Color(0xfff0c0) },
+        uGlowAmt: { value: 0.5 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          gl_Position = p.xyww; // pin to far plane
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uTop, uHorizon, uSunDir, uSunGlow;
+        uniform float uGlowAmt;
+        varying vec3 vDir;
+        void main() {
+          float h = clamp(vDir.y, 0.0, 1.0);
+          vec3 col = mix(uHorizon, uTop, pow(h, 0.62));
+          float s = pow(max(dot(normalize(vDir), uSunDir), 0.0), 5.0);
+          col += uSunGlow * s * uGlowAmt;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    this.dome = new THREE.Mesh(new THREE.SphereGeometry(1800, 32, 16), this.domeMat);
+    this.dome.frustumCulled = false;
+    this.dome.renderOrder = -10;
+
+    this.sunDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(60, 24),
+      new THREE.MeshBasicMaterial({ color: 0xfff5d0, fog: false }),
+    );
+    this.moonDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(38, 24),
+      new THREE.MeshBasicMaterial({ color: 0xdfe8ff, fog: false }),
+    );
+
+    // stars: fixed hemisphere of points, faded in at night
+    const starPos: number[] = [];
+    let sSeed = 12345;
+    const srnd = () => { sSeed = (sSeed * 1664525 + 1013904223) >>> 0; return sSeed / 0xffffffff; };
+    for (let i = 0; i < 700; i++) {
+      const a = srnd() * Math.PI * 2;
+      const e = Math.asin(srnd() * 0.98 + 0.02);
+      starPos.push(Math.cos(a) * Math.cos(e) * 1700, Math.sin(e) * 1700, Math.sin(a) * Math.cos(e) * 1700);
+    }
+    this.starsMat = new THREE.PointsMaterial({ color: 0xcfe0ff, size: 2.4, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false });
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPos, 3));
+    this.stars = new THREE.Points(starGeo, this.starsMat);
+    this.stars.frustumCulled = false;
+
+    // drifting flat-bottom cloud puffs
+    this.clouds = new THREE.Group();
+    let cSeed = 777;
+    const crnd = () => { cSeed = (cSeed * 1664525 + 1013904223) >>> 0; return cSeed / 0xffffffff; };
+    const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, fog: false });
+    for (let i = 0; i < 14; i++) {
+      const puff = new THREE.Group();
+      const blobs = 3 + Math.floor(crnd() * 3);
+      for (let b = 0; b < blobs; b++) {
+        const m = new THREE.Mesh(new THREE.SphereGeometry(24 + crnd() * 22, 8, 6), cloudMat);
+        m.position.set((b - blobs / 2) * 30 + crnd() * 12, crnd() * 8, crnd() * 16);
+        m.scale.y = 0.45;
+        puff.add(m);
+      }
+      const a = crnd() * Math.PI * 2;
+      puff.position.set(Math.cos(a) * (500 + crnd() * 700), 260 + crnd() * 120, Math.sin(a) * (500 + crnd() * 700));
+      this.clouds.add(puff);
+    }
+    scene.add(this.dome, this.sunDisc, this.moonDisc, this.stars, this.clouds);
   }
 
   sync(state: GameState, focusX: number, focusZ: number): void {
@@ -68,6 +156,35 @@ export class Sky {
       ? this.dayFog.clone().lerp(this.duskFog, night * 2)
       : this.duskFog.clone().lerp(this.nightFog, (night - 0.5) * 2);
     (this.scene.fog as THREE.Fog).color.copy(fog);
-    (this.scene.background as THREE.Color).copy(fog);
+
+    // skydome colors
+    const topDay = new THREE.Color(0x4d97d8), topDusk = new THREE.Color(0x4a3860), topNight = new THREE.Color(0x0a1020);
+    const horDay = new THREE.Color(0xcfe3ea), horDusk = new THREE.Color(0xe08a4a), horNight = new THREE.Color(0x1a2438);
+    const top = night < 0.5 ? topDay.clone().lerp(topDusk, night * 2) : topDusk.clone().lerp(topNight, (night - 0.5) * 2);
+    const hor = night < 0.5 ? horDay.clone().lerp(horDusk, night * 2) : horDusk.clone().lerp(horNight, (night - 0.5) * 2);
+    (this.domeMat.uniforms['uTop']!.value as THREE.Color).copy(top);
+    (this.domeMat.uniforms['uHorizon']!.value as THREE.Color).copy(hor);
+    const sunDir = this.sun.position.clone().sub(new THREE.Vector3(focusX, 0, focusZ)).normalize();
+    (this.domeMat.uniforms['uSunDir']!.value as THREE.Vector3).copy(sunDir);
+    this.domeMat.uniforms['uGlowAmt']!.value = ts.phase === 'day' ? 0.35 + night * 0.9 : 0.12;
+
+    // discs track the light; dome/discs/stars/clouds follow the camera focus
+    this.dome.position.set(focusX, 0, focusZ);
+    this.stars.position.set(focusX, 0, focusZ);
+    this.sunDisc.position.copy(this.sun.position).sub(new THREE.Vector3(focusX, 0, focusZ)).normalize().multiplyScalar(1650).add(new THREE.Vector3(focusX, 0, focusZ));
+    this.sunDisc.lookAt(focusX, 0, focusZ);
+    this.sunDisc.visible = ts.phase === 'day' && night < 0.9;
+    const moonA = 2.3;
+    this.moonDisc.position.set(focusX + Math.cos(moonA) * 1200, 900, focusZ + Math.sin(moonA) * 1200);
+    this.moonDisc.lookAt(focusX, 0, focusZ);
+    this.moonDisc.visible = night > 0.4;
+    this.starsMat.opacity = Math.max(0, night - 0.45) * 1.6;
+    this.stars.visible = this.starsMat.opacity > 0.01;
+
+    // slow cloud drift
+    this.clouds.rotation.y += 0.00002;
+    this.clouds.position.set(focusX, 0, focusZ);
+    (this.clouds.children[0]?.children[0] as THREE.Mesh | undefined)
+      ?.material && ((this.clouds.children[0]!.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial).color.setScalar(1 - night * 0.75);
   }
 }

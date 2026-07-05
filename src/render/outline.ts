@@ -1,13 +1,8 @@
 // Fullscreen depth-edge outline post pass (DECISIONS D-005): works on instanced meshes too.
-// ponytail: scene renders twice (depth prepass + color). If profiling flags it, switch to
-// a shared MRT/depthTexture on the composer's first target.
+// Single scene render: color+depth land in one target, edge shader composites to screen.
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
-const EdgeShader = {
+const EdgeShader = new THREE.ShaderMaterial({
   uniforms: {
     tDiffuse: { value: null },
     tDepth: { value: null },
@@ -18,7 +13,7 @@ const EdgeShader = {
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
-    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+    void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
   `,
   fragmentShader: /* glsl */ `
     #include <packing>
@@ -46,14 +41,17 @@ const EdgeShader = {
       float edge = smoothstep(0.0009 * scale, 0.0036 * scale, g);
       vec4 base = texture2D(tDiffuse, vUv);
       gl_FragColor = vec4(mix(base.rgb, outlineColor, edge * 0.85), base.a);
+      #include <colorspace_fragment>
     }
   `,
-};
+  depthTest: false,
+  depthWrite: false,
+});
 
 export class OutlinePipeline {
-  private composer: EffectComposer;
-  private edge: ShaderPass;
-  private depthTarget: THREE.WebGLRenderTarget;
+  private target: THREE.WebGLRenderTarget;
+  private quadScene = new THREE.Scene();
+  private quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
   constructor(
     private renderer: THREE.WebGLRenderer,
@@ -61,30 +59,26 @@ export class OutlinePipeline {
     private camera: THREE.PerspectiveCamera,
   ) {
     const size = renderer.getSize(new THREE.Vector2()).multiplyScalar(renderer.getPixelRatio());
-    this.depthTarget = new THREE.WebGLRenderTarget(size.x, size.y);
-    this.depthTarget.depthTexture = new THREE.DepthTexture(size.x, size.y);
-    this.composer = new EffectComposer(renderer);
-    this.composer.addPass(new RenderPass(scene, camera));
-    this.edge = new ShaderPass(EdgeShader);
-    this.composer.addPass(this.edge);
-    this.composer.addPass(new OutputPass());
-    this.edge.uniforms['resolution']!.value.set(size.x, size.y);
+    this.target = new THREE.WebGLRenderTarget(size.x, size.y, { colorSpace: THREE.LinearSRGBColorSpace });
+    this.target.depthTexture = new THREE.DepthTexture(size.x, size.y);
+    EdgeShader.uniforms['resolution']!.value.set(size.x, size.y);
+    this.quadScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), EdgeShader));
   }
 
   setSize(w: number, h: number): void {
     const pr = this.renderer.getPixelRatio();
-    this.composer.setSize(w, h);
-    this.depthTarget.setSize(w * pr, h * pr);
-    this.edge.uniforms['resolution']!.value.set(w * pr, h * pr);
+    this.target.setSize(w * pr, h * pr);
+    EdgeShader.uniforms['resolution']!.value.set(w * pr, h * pr);
   }
 
   render(): void {
-    this.renderer.setRenderTarget(this.depthTarget);
+    this.renderer.setRenderTarget(this.target);
     this.renderer.render(this.scene, this.camera);
     this.renderer.setRenderTarget(null);
-    this.edge.uniforms['tDepth']!.value = this.depthTarget.depthTexture;
-    this.edge.uniforms['cameraNear']!.value = this.camera.near;
-    this.edge.uniforms['cameraFar']!.value = this.camera.far;
-    this.composer.render();
+    EdgeShader.uniforms['tDiffuse']!.value = this.target.texture;
+    EdgeShader.uniforms['tDepth']!.value = this.target.depthTexture;
+    EdgeShader.uniforms['cameraNear']!.value = this.camera.near;
+    EdgeShader.uniforms['cameraFar']!.value = this.camera.far;
+    this.renderer.render(this.quadScene, this.quadCam);
   }
 }

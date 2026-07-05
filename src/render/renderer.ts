@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import type { GameState } from '../sim/state';
 import { buildWorld, buildDome } from './worldView';
+import { buildTerrain, terrainHeight } from './terrain';
 import { buildMech, buildPilot, type MechView } from './mechView';
 import { Sky } from './sky';
 import { CameraRig } from './cameraRig';
@@ -27,6 +28,7 @@ export class GameRenderer {
   private crate: THREE.Mesh;
   private outline: OutlinePipeline;
   private world: THREE.Group;
+  private terrain: THREE.Mesh;
   private dome: THREE.Mesh;
   private walkPhase = 0;
   private lastPos = { x: 0, z: 0 };
@@ -42,6 +44,8 @@ export class GameRenderer {
 
     this.rig = new CameraRig(container.clientWidth / container.clientHeight);
     this.sky = new Sky(this.scene);
+    this.terrain = buildTerrain();
+    this.scene.add(this.terrain);
     this.world = buildWorld();
     this.dome = buildDome();
     this.mechView = buildMech();
@@ -65,8 +69,15 @@ export class GameRenderer {
     });
   }
 
+  private camColliders: THREE.Object3D[] | null = null;
   cameraColliders(): THREE.Object3D[] {
-    return this.world.children.filter((o) => o !== this.world.children[0]); // skip ground disc
+    // tagged buildings only; terrain handled analytically in the rig, trees/rocks skipped
+    // (raycasting instanced foliage every frame costs real milliseconds)
+    if (!this.camColliders) {
+      this.camColliders = [];
+      this.world.traverse((o) => { if (o.userData['camCollider']) this.camColliders!.push(o); });
+    }
+    return this.camColliders;
   }
 
   /** Route sim events to VFX/feel systems. Called from the tick loop. */
@@ -144,7 +155,7 @@ export class GameRenderer {
     this.gibs.step(dt);
     const d = state.drone;
     this.crate.visible = d !== null && d.landed;
-    if (d && d.landed) this.crate.position.set(d.crateX, 0.6, d.crateZ);
+    if (d && d.landed) this.crate.position.set(d.crateX, terrainHeight(d.crateX, d.crateZ) + 0.6, d.crateZ);
     this.rig.sync(state, this.cameraColliders(), sprinting, aiming, dt);
     this.outline.render();
   }

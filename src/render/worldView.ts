@@ -1,76 +1,243 @@
-// Greenreach Valley static set dressing (§2.1/§2.2 blockout, Overview §2 palette).
+// Greenreach Valley set dressing (§2.1/§2.2, Overview §2 palette): textured buildings,
+// tree lines, rocks, fences, power poles, anchor posts.
 import * as THREE from 'three';
 import { DATA } from '../core/data';
 import { roads } from '../sim/world';
-import { toon } from './toon';
+import { toon, toonRamp } from './toon';
+import { terrainHeight } from './terrain';
+import { plankTexture, corrugatedTexture, shingleTexture, dirtTexture, concreteTexture } from './textures';
 
 const W = DATA.world;
 
-function box(w: number, h: number, d: number, color: number, x: number, y: number, z: number): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), toon(color));
+function texToon(color: number, tex: THREE.CanvasTexture, repeat?: [number, number]): THREE.MeshToonMaterial {
+  const m = new THREE.MeshToonMaterial({ color, gradientMap: toonRamp(), map: tex.clone() });
+  m.map!.needsUpdate = true;
+  if (repeat) m.map!.repeat.set(repeat[0], repeat[1]);
+  return m;
+}
+
+function box(geoOrMat: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number): THREE.Mesh {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), geoOrMat);
   m.position.set(x, y, z);
   m.castShadow = m.receiveShadow = true;
   return m;
 }
 
+let prSeed = 424242;
+const prnd = () => { prSeed = (prSeed * 1664525 + 1013904223) >>> 0; return prSeed / 0xffffffff; };
+
 function farmCompound(g: THREE.Group, fx: number, fz: number, interactive: boolean): void {
-  // farmhouse: warm cream walls + rust roof
-  const house = box(10, 5, 8, 0xe8dcc0, fx + 10, 2.5, fz + 25);
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(8, 4, 4), toon(0xa8543a));
+  const plank = plankTexture();
+  const corr = corrugatedTexture();
+  // farmhouse: warm cream planks + shingle roof + porch + windows
+  const house = box(texToon(0xe8dcc0, plank, [3, 1]), 10, 5, 8, fx + 10, 2.5, fz + 25);
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(8, 4, 4), texToon(0xa8543a, shingleTexture(), [4, 2]));
   roof.rotation.y = Math.PI / 4;
   roof.position.set(fx + 10, 6.8, fz + 25);
-  // barn: big, red, mech-sized door
-  const barn = box(16, 10, 14, 0xb03a30, fx - 40, 5, fz);
-  const barnRoof = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 16.5, 8, 1, false, 0, Math.PI), toon(0x8a2a24));
+  roof.castShadow = true;
+  const porch = box(toon(0xcbb894), 6, 0.4, 3, fx + 10, 0.25, fz + 19.6);
+  const winMat = new THREE.MeshBasicMaterial({ color: 0xffdf9a });
+  winMat.name = 'window';
+  for (const [wx, wz] of [[fx + 7, fz + 21.05], [fx + 13, fz + 21.05]] as const) {
+    const win = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.8), winMat);
+    win.position.set(wx, 2.8, wz);
+    win.rotation.y = Math.PI;
+    g.add(win);
+  }
+  // barn: big, red planks, gambrel-ish roof, mech-sized door frame
+  const barn = box(texToon(0xb03a30, plank, [5, 2]), 16, 10, 14, fx - 40, 5, fz);
+  const barnRoof = new THREE.Mesh(
+    new THREE.CylinderGeometry(8, 8, 16.5, 8, 1, false, 0, Math.PI),
+    texToon(0x8a2a24, corr, [6, 2]),
+  );
   barnRoof.rotation.z = Math.PI / 2;
-  barnRoof.rotation.x = 0;
   barnRoof.position.set(fx - 40, 10, fz);
-  // silo: pale cylinder + cap
-  const silo = new THREE.Mesh(new THREE.CylinderGeometry(3.5, 3.5, 14, 12), toon(0xc9cfd4));
+  barnRoof.castShadow = true;
+  const doorFrame = box(toon(0xe8dcc0), 8.4, 8.4, 0.4, fx - 40, 4.2, fz + 7.1);
+  const doorDark = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 7.8), new THREE.MeshBasicMaterial({ color: 0x1c1410 }));
+  doorDark.position.set(fx - 40, 3.9, fz + 7.32);
+  const trimX = box(toon(0xe8dcc0), 0.5, 10, 0.5, fx - 48.2, 5, fz + 7.2);
+  const trimX2 = box(toon(0xe8dcc0), 0.5, 10, 0.5, fx - 31.8, 5, fz + 7.2);
+  // silo: corrugated cylinder + cap
+  const silo = new THREE.Mesh(new THREE.CylinderGeometry(3.5, 3.5, 14, 12), texToon(0xc9cfd4, corr, [4, 3]));
   silo.position.set(fx - 15, 7, fz - 20);
+  silo.castShadow = true;
   const cap = new THREE.Mesh(new THREE.SphereGeometry(3.5, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), toon(0x9aa3ab));
   cap.position.set(fx - 15, 14, fz - 20);
-  // bunker hatch: squat concrete block
-  const hatch = box(4, 1.6, 4, 0x8d9296, fx + 25, 0.8, fz + 10);
+  // bunker hatch: squat concrete block + hazard stripes
+  const hatch = box(texToon(0x8d9296, concreteTexture()), 4, 1.6, 4, fx + 25, 0.8, fz + 10);
   hatch.name = interactive ? 'bunkerHatch' : '';
-  // paddock fence: four thin rails
+  const stripe = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.5), new THREE.MeshBasicMaterial({ color: 0xd8b04a }));
+  stripe.rotation.x = -Math.PI / 2;
+  stripe.position.set(fx + 25, 1.62, fz + 12.1);
+  // paddock fence: posts + two rails
   const fence = new THREE.Group();
   const fw = 40, fh = 30;
-  const mat = toon(0x9a7b4f);
-  for (const [w, d, ox, oz] of [[fw, 0.4, 0, -fh / 2], [fw, 0.4, 0, fh / 2], [0.4, fh, -fw / 2, 0], [0.4, fh, fw / 2, 0]] as const) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(w, 1.4, d), mat);
-    rail.position.set(fx + 55 + ox, 0.7, fz - 25 + oz);
-    fence.add(rail);
+  const railMat = texToon(0x9a7b4f, plank, [8, 0.5]);
+  for (const [w, d, ox, oz] of [[fw, 0.3, 0, -fh / 2], [fw, 0.3, 0, fh / 2], [0.3, fh, -fw / 2, 0], [0.3, fh, fw / 2, 0]] as const) {
+    for (const ry of [0.55, 1.15]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(w, 0.22, d), railMat);
+      rail.position.set(fx + 55 + ox, ry, fz - 25 + oz);
+      fence.add(rail);
+    }
   }
-  g.add(house, roof, barn, barnRoof, silo, cap, hatch, fence);
+  const postGeo = new THREE.BoxGeometry(0.34, 1.6, 0.34);
+  for (let px = -fw / 2; px <= fw / 2; px += 5) {
+    for (const pz of [-fh / 2, fh / 2]) fence.add(post(postGeo, railMat, fx + 55 + px, fz - 25 + pz));
+  }
+  for (let pz = -fh / 2 + 5; pz <= fh / 2 - 5; pz += 5) {
+    for (const px of [-fw / 2, fw / 2]) fence.add(post(postGeo, railMat, fx + 55 + px, fz - 25 + pz));
+  }
+  // hay bales
+  const hay = toon(0xd8b04a);
+  for (let i = 0; i < 3; i++) {
+    const bale = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 1.6, 10), hay);
+    bale.rotation.z = Math.PI / 2;
+    bale.position.set(fx - 28 + i * 3.1, 1.1, fz - 10 - (i % 2) * 2.5);
+    bale.castShadow = true;
+    g.add(bale);
+  }
+  for (const o of [house, roof, barn, barnRoof, silo]) o.userData['camCollider'] = true;
+  g.add(house, roof, porch, barn, barnRoof, doorFrame, doorDark, trimX, trimX2, silo, cap, hatch, stripe, fence);
+
+  // anchor points (§2.2): scarecrow + 3 heavy posts per farm — brace spots for G4
+  const anchorMat = toon(0x6b5233);
+  const anchors: [number, number][] = [[fx - 5, fz - 35], [fx + 40, fz + 5], [fx - 55, fz + 30]];
+  for (const [ax, az] of anchors) {
+    const a = new THREE.Group();
+    a.name = 'anchor';
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 4.4, 8), anchorMat);
+    p.position.y = 2.2;
+    const cross = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.4, 0.4), anchorMat);
+    cross.position.y = 3.6;
+    a.add(p, cross);
+    a.position.set(ax, terrainHeight(ax, az), az);
+    g.add(a);
+  }
+  // scarecrow near the fields
+  const sc = new THREE.Group();
+  sc.name = 'anchor';
+  const scPost = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 3.4, 6), anchorMat);
+  scPost.position.y = 1.7;
+  const scArms = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.18, 0.18), anchorMat);
+  scArms.position.y = 2.5;
+  const scShirt = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.2, 0.5), toon(0xb05a3c));
+  scShirt.position.y = 2.3;
+  const scHead = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 6), toon(0xd8c090));
+  scHead.position.y = 3.3;
+  const scHat = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.5, 8), toon(0x8a6f3f));
+  scHat.position.y = 3.7;
+  sc.add(scPost, scArms, scShirt, scHead, scHat);
+  sc.position.set(fx - 62, 0, fz - 42);
+  g.add(sc);
+}
+
+function post(geo: THREE.BoxGeometry, mat: THREE.Material, x: number, z: number): THREE.Mesh {
+  const p = new THREE.Mesh(geo, mat);
+  p.position.set(x, 0.8, z);
+  return p;
+}
+
+function scatterProps(g: THREE.Group): void {
+  const R = W.domeRadiusM;
+  const farms = Object.values(W.farms);
+  const clearOf = (x: number, z: number, r: number) =>
+    farms.every((f) => Math.hypot(x - f.x, z - f.z) > r) && Math.hypot(x - W.depot.x, z - W.depot.z) > r;
+  const roadClear = (x: number, z: number) => {
+    for (const s of roads()) {
+      const dx = s.bx - s.ax, dz = s.bz - s.az;
+      const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / (dx * dx + dz * dz)));
+      if (Math.hypot(x - (s.ax + dx * t), z - (s.az + dz * t)) < 16) return false;
+    }
+    return true;
+  };
+
+  // instanced trees: trunk + 2-cone canopy
+  const COUNT = 170;
+  const trunkGeo = new THREE.CylinderGeometry(0.5, 0.75, 4, 7);
+  trunkGeo.translate(0, 2, 0);
+  const canGeo1 = new THREE.ConeGeometry(3.4, 6.5, 8);
+  canGeo1.translate(0, 7, 0);
+  const canGeo2 = new THREE.ConeGeometry(2.4, 4.5, 8);
+  canGeo2.translate(0, 10.6, 0);
+  const trunks = new THREE.InstancedMesh(trunkGeo, toon(0x7a5a3a), COUNT);
+  const can1 = new THREE.InstancedMesh(canGeo1, toon(0x4f8a46), COUNT);
+  const can2 = new THREE.InstancedMesh(canGeo2, toon(0x5d9c50), COUNT);
+  trunks.castShadow = can1.castShadow = can2.castShadow = true;
+  const m4 = new THREE.Matrix4();
+  let placed = 0, guard = 0;
+  while (placed < COUNT && guard++ < 4000) {
+    const a = prnd() * Math.PI * 2;
+    // cluster along the tree line (§2.1 landmarks) + scattered
+    const rr = placed < 60 ? R - 120 - prnd() * 60 : 120 + prnd() * (R - 200);
+    const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+    if (!clearOf(x, z, 130) || !roadClear(x, z)) continue;
+    const s = 0.7 + prnd() * 0.9;
+    m4.makeRotationY(prnd() * Math.PI * 2);
+    m4.scale(new THREE.Vector3(s, s * (0.85 + prnd() * 0.4), s));
+    m4.setPosition(x, terrainHeight(x, z), z);
+    trunks.setMatrixAt(placed, m4);
+    can1.setMatrixAt(placed, m4);
+    can2.setMatrixAt(placed, m4);
+    placed++;
+  }
+  trunks.count = can1.count = can2.count = placed;
+  g.add(trunks, can1, can2);
+
+  // rocks
+  const ROCKS = 70;
+  const rockGeo = new THREE.DodecahedronGeometry(1.4, 0);
+  const rocks = new THREE.InstancedMesh(rockGeo, toon(0x8a8577), ROCKS);
+  rocks.castShadow = true;
+  let rp = 0; guard = 0;
+  while (rp < ROCKS && guard++ < 2000) {
+    const a = prnd() * Math.PI * 2;
+    const rr = 100 + prnd() * (W.domeRadiusM - 140);
+    const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+    if (!clearOf(x, z, 110) || !roadClear(x, z)) continue;
+    const s = 0.5 + prnd() * 1.8;
+    m4.makeRotationFromEuler(new THREE.Euler(prnd() * 0.6, prnd() * Math.PI, prnd() * 0.6));
+    m4.scale(new THREE.Vector3(s, s * 0.7, s));
+    m4.setPosition(x, terrainHeight(x, z) - 0.3, z);
+    rocks.setMatrixAt(rp, m4);
+    rp++;
+  }
+  rocks.count = rp;
+  g.add(rocks);
+
+  // power poles along roads
+  const poleMat = toon(0x6b5233);
+  for (const s of roads()) {
+    const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
+    const n = Math.floor(len / 55);
+    for (let i = 1; i < n; i++) {
+      const t = i / n;
+      const x = s.ax + (s.bx - s.ax) * t + 9, z = s.az + (s.bz - s.az) * t + 3;
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 9, 6), poleMat);
+      pole.position.set(x, terrainHeight(x, z) + 4.5, z);
+      const cross = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.25, 0.25), poleMat);
+      cross.position.set(x, terrainHeight(x, z) + 8.2, z);
+      pole.castShadow = true;
+      g.add(pole, cross);
+    }
+  }
 }
 
 export function buildWorld(): THREE.Group {
   const g = new THREE.Group();
 
-  // terrain disc
-  const ground = new THREE.Mesh(new THREE.CircleGeometry(W.domeRadiusM + 40, 64), toon(0x6fae5c));
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  g.add(ground);
-
-  // dirt roads (flat strips slightly above ground)
+  // dirt roads (textured strips draped just above the flattened terrain)
   for (const s of roads()) {
     const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
-    const road = new THREE.Mesh(new THREE.PlaneGeometry(W.roadHalfWidthM * 2, len), new THREE.MeshToonMaterial({ color: 0xa98b62 }));
+    const mat = new THREE.MeshToonMaterial({ color: 0xa98b62, gradientMap: toonRamp(), map: dirtTexture().clone() });
+    mat.map!.needsUpdate = true;
+    mat.map!.repeat.set(1, Math.max(2, len / 26));
+    const road = new THREE.Mesh(new THREE.PlaneGeometry(W.roadHalfWidthM * 2, len), mat);
     road.rotation.x = -Math.PI / 2;
-    road.position.set((s.ax + s.bx) / 2, 0.05, (s.az + s.bz) / 2);
+    road.position.set((s.ax + s.bx) / 2, 0.06, (s.az + s.bz) / 2);
     road.rotation.z = Math.atan2(s.bx - s.ax, s.bz - s.az);
+    road.receiveShadow = true;
     g.add(road);
-  }
-
-  // north ridge: a few long low hills along the north arc
-  for (let i = -3; i <= 3; i++) {
-    const hill = new THREE.Mesh(new THREE.SphereGeometry(60, 12, 8), toon(0x5d9450));
-    hill.scale.set(1.6, 0.28, 0.7);
-    const a = Math.PI * 1.5 + i * 0.16;
-    hill.position.set(Math.cos(a) * (W.domeRadiusM - 60), -4, Math.sin(a) * (W.domeRadiusM - 60));
-    g.add(hill);
   }
 
   // farms: player (south) interactive; other three set dressing (§16.1)
@@ -80,12 +247,19 @@ export function buildWorld(): THREE.Group {
   farmCompound(g, W.farms.west.x, W.farms.west.z, false);
 
   // town depot: landing pad + water tower + notice board
-  const pad = new THREE.Mesh(new THREE.CylinderGeometry(18, 18, 0.4, 24), toon(0x7d8288));
+  const pad = new THREE.Mesh(new THREE.CylinderGeometry(18, 18, 0.4, 24), texToon(0x7d8288, concreteTexture(), [6, 6]));
   pad.position.set(W.depot.x, 0.2, W.depot.z);
-  const towerLegs = box(1, 14, 1, 0x8b6f47, W.depot.x + 30, 7, W.depot.z + 8);
-  const tank = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, 7, 12), toon(0x9fc4d0));
+  pad.receiveShadow = true;
+  const padRing = new THREE.Mesh(new THREE.TorusGeometry(15, 0.35, 6, 32), new THREE.MeshBasicMaterial({ color: 0xd8b04a }));
+  padRing.rotation.x = -Math.PI / 2;
+  padRing.position.set(W.depot.x, 0.45, W.depot.z);
+  const towerLegs = box(toon(0x8b6f47), 1, 14, 1, W.depot.x + 30, 7, W.depot.z + 8);
+  const tank = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, 7, 12), texToon(0x9fc4d0, corrugatedTexture(), [5, 2]));
   tank.position.set(W.depot.x + 30, 17, W.depot.z + 8);
-  g.add(pad, towerLegs, tank);
+  tank.castShadow = true;
+  const board = box(plankMat(0xb8956a), 5, 3, 0.4, W.depot.x - 22, 2.2, W.depot.z + 4);
+  tank.userData['camCollider'] = true;
+  g.add(pad, padRing, towerLegs, tank, board);
 
   // breach nodes: jagged crystal clusters at the perimeter + red warning light anchor
   for (const node of W.breachNodes) {
@@ -95,6 +269,7 @@ export function buildWorld(): THREE.Group {
       const rock = new THREE.Mesh(new THREE.ConeGeometry(2 + i, 7 + i * 2, 5), toon(0x4c5a66));
       rock.position.set(node.x + Math.sin(i * 2.1) * 6, (7 + i * 2) / 2 - 1, node.z + Math.cos(i * 2.4) * 6);
       rock.rotation.z = Math.sin(i) * 0.25;
+      rock.castShadow = true;
       cluster.add(rock);
     }
     const glow = new THREE.Mesh(new THREE.SphereGeometry(1.4, 8, 8), new THREE.MeshBasicMaterial({ color: 0xff3020 }));
@@ -105,7 +280,12 @@ export function buildWorld(): THREE.Group {
     g.add(cluster);
   }
 
+  scatterProps(g);
   return g;
+}
+
+function plankMat(color: number): THREE.MeshToonMaterial {
+  return texToon(color, plankTexture(), [2, 1]);
 }
 
 export function buildDome(): THREE.Mesh {
