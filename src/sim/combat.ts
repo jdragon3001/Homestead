@@ -6,6 +6,7 @@ import { mdef, isCrawling, legParts } from './state';
 import type { TickInput } from './input';
 import type { SimEvent } from './events';
 import { mechCrawling } from './mech';
+import { damageAllyPart } from './allies';
 
 type ArmKey = 'L' | 'R' | 'S';
 const ARM_PART: Record<ArmKey, MechPartId> = { L: 'lArm', R: 'rArm', S: 'cab' };
@@ -574,7 +575,7 @@ function hitEnemies(state: GameState, pr: Projectile, events: SimEvent[]): boole
     if (Math.hypot(e.pos.x - pr.x, e.pos.z - pr.z) <= def.radiusM + 0.4) {
       const w = wdef(pr.weapon);
       const part = rollHitPart(state, e, false, pr.weapon === 'scatter_cannon' ? 1.8 : 1);
-      damageEnemy(state, e, pr.damage, part, events, { fromMech: pr.arm !== null, byPlayer: true, hitStopMs: w?.hitStopMs ?? 0 });
+      damageEnemy(state, e, pr.damage, part, events, { fromMech: pr.arm !== null, byPlayer: pr.byAlly !== true, hitStopMs: pr.byAlly === true ? 0 : (w?.hitStopMs ?? 0) });
       // knockback pushes light vermin
       if (w && w.knockback > 0) {
         const len = Math.hypot(pr.vx, pr.vz) || 1;
@@ -643,6 +644,9 @@ function impactExplosive(state: GameState, pr: Projectile, events: SimEvent[]): 
         m.corrode.push({ part, t: sp.corrodeS });
         events.push({ type: 'corrode', part });
       }
+    } else if (state.allies.some((a) => !a.mech.destroyed && Math.hypot(a.mech.pos.x - pr.x, a.mech.pos.z - pr.z) <= 2.5)) {
+      const a = state.allies.find((al) => !al.mech.destroyed && Math.hypot(al.mech.pos.x - pr.x, al.mech.pos.z - pr.z) <= 2.5)!;
+      damageAllyPart(state, a, sp.attackDamage, events);
     } else if (state.player.mode === 'foot' && state.pilot.alive && Math.hypot(state.pilot.pos.x - pr.x, state.pilot.pos.z - pr.z) <= 2) {
       damagePilot(state, sp.attackDamage, events);
     }

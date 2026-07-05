@@ -32,6 +32,9 @@ export class InputManager {
       }
       if (e.code === 'KeyQ') this.swapShoulderQueued = true;
       if (e.code === 'Tab') e.preventDefault();
+      if (e.code === 'Digit2') this.queueCommand({ c: 'hotSwap', ally: 1000 });
+      if (e.code === 'Digit3') this.queueCommand({ c: 'hotSwap', ally: 1001 });
+      if (e.code === 'Digit4') this.queueCommand({ c: 'hotSwap', ally: 1002 });
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => { this.keys.clear(); this.mouseButtons.clear(); });
@@ -63,6 +66,7 @@ export class InputManager {
   }
 
   key(code: string): boolean { return this.keys.has(code); }
+  tabHeld(): boolean { return this.keys.has('Tab'); }
 
   private padAlarmTap = 0;
   private padAlarmQueued = false;

@@ -11,6 +11,7 @@ import { showRunSetup, showResults, type RunConfig, type ResultsPayload } from '
 import { AudioMan } from './ui/audio';
 import { loadSettings, showSettingsPanel } from './ui/settings';
 import { Minimap } from './ui/minimap';
+import { CommandWheel } from './ui/commandWheel';
 import { maybeRunAutotest } from './autotest';
 
 function boot(): void {
@@ -63,6 +64,12 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig): void {
   input.queueCommand({ c: 'setNames', pilot: cfg.pilotName, spouse: cfg.spouseName });
 
   let sprinting = false;
+  const flashBlack = () => {
+    const f = document.createElement('div');
+    f.style.cssText = 'position:absolute;inset:0;background:#000;opacity:1;transition:opacity 1.6s;z-index:40;pointer-events:none;';
+    app.appendChild(f);
+    requestAnimationFrame(() => { f.style.opacity = '0'; setTimeout(() => f.remove(), 1700); });
+  };
   let aiming = false;
   let hitStopUntil = 0;
   let over = false;
@@ -147,6 +154,28 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig): void {
           case 'npcKilled':
             hud.say(`${ev['name']} was killed.`, 6);
             break;
+          case 'allyRadio':
+            hud.radioSay(`${ev['name']}: ${ev['text']}`);
+            break;
+          case 'hotSwap':
+            hud.say(`Linked into ${ev['name']}'s ${String(ev['chassis']).toUpperCase()}.`, 4);
+            flashBlack();
+            break;
+          case 'mechClaimed':
+            hud.say(ev['replaced'] ? `Claimed ${ev['name']}'s ${ev['chassis']} — it's yours now.` : `${ev['name']}'s ${ev['chassis']} added to the barn pool.`, 5);
+            break;
+          case 'allyFamilySheltered':
+            hud.say(`The ${String(ev['name']).split(' ')[1]} family is sheltering in your bunker now.`, 6);
+            break;
+          case 'braced':
+            hud.say('BRACED. Nothing moves you.', 2.5);
+            break;
+          case 'unbraced':
+            hud.say('Brace released.', 2);
+            break;
+          case 'lockOn':
+            hud.say('LOCK', 1);
+            break;
           case 'takeoverIncoming':
             hud.say('…radio static…', 5);
             break;
@@ -202,6 +231,12 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig): void {
   const debug = new DebugConsole(app, input, loop, () => state);
   const menu = new ContextMenu(app, input, () => state);
   setInterval(() => menu.refresh(), 1000);
+  new CommandWheel(app, input, () => state, () => {
+    const m = state.player.mode === 'mech' ? state.mech.pos : state.pilot.pos;
+    const d = gfx.rig.lastAimDist;
+    const yaw = gfx.rig.aimYawFor(state);
+    return { x: m.x + Math.sin(yaw) * d, z: m.z + Math.cos(yaw) * d };
+  });
 
   if (cfg.resume) {
     void saves.loadResume().then((s) => {

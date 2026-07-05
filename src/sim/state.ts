@@ -129,6 +129,7 @@ export interface Projectile {
   fromEnemy: boolean;
   arm: 'L' | 'R' | 'S' | null;
   targetId?: number | null; // homing (missile rack)
+  byAlly?: boolean; // neighbor-pilot fire: no player hit markers
 }
 
 export interface AcidPool { id: number; x: number; z: number; t: number }
@@ -180,6 +181,21 @@ export interface NpcState {
   task: string; // day chore label
 }
 
+export interface AllyState {
+  id: number;
+  name: string;
+  farm: string; // 'north' | 'east' | 'west'
+  aggression: number; // 0..1 (§10.1)
+  discipline: number; // 0..1
+  mech: MechState;
+  pilotAlive: boolean;
+  order: { type: string; x?: number; z?: number } | null;
+  weaponTier: number;   // stipend economy level (§10.2)
+  fireCd: number;
+  familySheltered: boolean;
+  mechClaimed: boolean;
+}
+
 export interface RunStats {
   kills: Record<string, number>;
   creditsEarned: number;
@@ -228,6 +244,8 @@ export interface GameState {
   names: { pilot: string; spouse: string };
   takeoverT: number;
   siegeT: number;
+  allies: AllyState[];
+  shelteredCount: number; // neighbor family members in the player bunker (§10.3 food headcount)
   ownedWeapons: string[];
   ownedChassis: string[];
   pendingOrders: string[]; // delivered next freighter (§10 "delayed gratification is sacred")
@@ -391,6 +409,8 @@ export function createRun(seed: string, knobs: Knobs, rng: RngState, startCredit
     names: { pilot: 'Wes', spouse: 'Rosa' },
     takeoverT: 0,
     siegeT: 0,
+    allies: [],
+    shelteredCount: 0,
     ownedWeapons: ['autocannon'],
     ownedChassis: ['workhorse'],
     pendingOrders: [],

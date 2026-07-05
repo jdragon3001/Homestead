@@ -34,6 +34,7 @@ export class GameRenderer {
   private terrain: THREE.Mesh;
   private dome: THREE.Mesh;
   private walkPhase = 0;
+  private allyViews = new Map<number, MechView>();
   private lastPos = { x: 0, z: 0 };
   private clock = new THREE.Clock();
 
@@ -181,10 +182,21 @@ export class GameRenderer {
       this.mechView = buildMech(state.mech.chassis);
       this.scene.add(this.mechView.root);
     }
-    this.mechView.sync(state, this.walkPhase);
+    this.mechView.sync(state.mech, this.walkPhase);
     this.pilotView.sync(state, this.walkPhase);
     this.enemyView.sync(state, performance.now() / 1000);
     this.farmView.sync(state);
+    // neighbor mechs (§10)
+    for (const a of state.allies) {
+      let v = this.allyViews.get(a.id);
+      if (!v || v.chassis !== a.mech.chassis) {
+        if (v) this.scene.remove(v.root);
+        v = buildMech(a.mech.chassis);
+        this.scene.add(v.root);
+        this.allyViews.set(a.id, v);
+      }
+      v.sync(a.mech, performance.now() / 180 + a.id);
+    }
     this.fx.sync(state, dt);
     this.gibs.step(dt);
     // shield bubble + rail beam flash

@@ -60,6 +60,12 @@ export class Minimap {
       c.arc(px(n.x), pz(n.z), open ? 4 : 3, 0, Math.PI * 2);
       c.fill();
     }
+    // neighbor mechs (§10)
+    c.fillStyle = '#6ab0e0';
+    for (const a of s.allies) {
+      if (!a.pilotAlive || a.mech.destroyed) continue;
+      c.fillRect(px(a.mech.pos.x) - 2, pz(a.mech.pos.z) - 2, 4, 4);
+    }
     // cattle
     c.fillStyle = '#d8d2c8';
     for (const cow of s.cattle) if (!cow.dead) c.fillRect(px(cow.pos.x) - 1, pz(cow.pos.z) - 1, 2, 2);

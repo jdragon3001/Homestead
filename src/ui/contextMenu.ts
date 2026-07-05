@@ -123,6 +123,14 @@ export class ContextMenu {
       if (s.pendingOrders.length > 0) this.note(`on order: ${s.pendingOrders.join(', ')}`);
     }
 
+    // --- fallen neighbors: claimable mechs (§10.3)
+    for (const a of s.allies) {
+      if (a.pilotAlive || a.mech.destroyed || a.mechClaimed) continue;
+      if (!near(a.mech.pos.x, a.mech.pos.z, 30)) continue;
+      this.head(`${a.name.toUpperCase()} — K.I.A.`);
+      this.btn(`Claim the ${a.mech.chassis} (${s.mech.destroyed ? 'becomes your mech' : 'adds to barn pool'})`, () => q({ c: 'claimMech', ally: a.id }));
+    }
+
     // --- fields
     for (const plot of s.plots) {
       if (!near(plot.x + 15, plot.z + 15, 32)) continue;

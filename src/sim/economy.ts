@@ -34,7 +34,7 @@ export function catalog(): CatalogItem[] {
 }
 
 export function peopleCount(state: GameState): number {
-  return (state.pilot.alive ? 1 : 0) + state.npcs.filter((n) => n.alive).length;
+  return (state.pilot.alive ? 1 : 0) + state.npcs.filter((n) => n.alive).length + state.shelteredCount;
 }
 
 /** Freighter day dawn: deliver last week's orders, deduct food BEFORE sale (§7.6). */

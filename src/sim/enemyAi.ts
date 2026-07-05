@@ -6,6 +6,7 @@ import type { GameState, EnemyState, MechPartId } from './state';
 import { createEnemy } from './state';
 import type { SimEvent } from './events';
 import { damageEnemy, damageMechPart, damagePilot } from './combat';
+import { damageAllyPart } from './allies';
 import { clampToDome, resolveStatics } from './world';
 
 const W = DATA.world;
@@ -71,6 +72,9 @@ function gatherTargets(state: GameState, e: EnemyState): Target[] {
   for (const t of state.turrets) if (!t.destroyed) out.push({ type: 'defenses', id: t.id, x: t.x, z: t.z });
   if (state.bunkerDoorHp > 0) out.push({ type: 'bunkerDoor', id: -2, x: W.playerFarm.bunkerHatch.x, z: W.playerFarm.bunkerHatch.z });
   if (!state.mech.destroyed) out.push({ type: 'attackMech', id: -1, x: state.mech.pos.x, z: state.mech.pos.z });
+  for (const a of state.allies) {
+    if (a.pilotAlive && !a.mech.destroyed) out.push({ type: 'attackMech', id: a.id, x: a.mech.pos.x, z: a.mech.pos.z });
+  }
   if (state.player.mode === 'foot' && state.pilot.alive) out.push({ type: 'peopleOutside', id: -3, x: state.pilot.pos.x, z: state.pilot.pos.z });
   return out;
 }
@@ -96,7 +100,13 @@ function goalPos(state: GameState, e: EnemyState): { x: number; z: number } | nu
   const g = e.goal;
   if (!g) return null;
   switch (g.type) {
-    case 'attackMech': return state.mech.destroyed ? null : state.mech.pos;
+    case 'attackMech': {
+      if (g.targetId >= 1000) {
+        const a = state.allies.find((al) => al.id === g.targetId);
+        return a && !a.mech.destroyed ? a.mech.pos : null;
+      }
+      return state.mech.destroyed ? null : state.mech.pos;
+    }
     case 'bunkerDoor': return W.playerFarm.bunkerHatch;
     case 'cattle': {
       const c = state.cattle.find((c) => c.id === g.targetId);
@@ -163,6 +173,11 @@ function attackTarget(state: GameState, e: EnemyState, dist: number, events: Sim
   events.push({ type: 'enemyAttack', id: e.id, kind: e.kind });
   switch (g.type) {
     case 'attackMech': {
+      if (g.targetId >= 1000) {
+        const a = state.allies.find((al) => al.id === g.targetId);
+        if (a) damageAllyPart(state, a, sk.attackDamageVsMechPart, events);
+        break;
+      }
       const parts: MechPartId[] = ['lLeg', 'rLeg', 'lArm', 'rArm', 'cab'];
       damageMechPart(state, parts[Math.floor(rand(state.rng) * parts.length)]!, sk.attackDamageVsMechPart, events);
       break;

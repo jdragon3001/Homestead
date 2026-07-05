@@ -25,6 +25,8 @@ export function deserializeState(json: string): GameState {
   s.mech.back ??= { id: null, cooldownT: 0, activeT: 0, shieldHp: 0, charges: 0 };
   s.backHeld ??= false;
   s.ownedChassis ??= ['workhorse'];
+  s.allies ??= [];
+  s.shelteredCount ??= 0;
   for (const slot of [s.mech.weapons.L, s.mech.weapons.R, s.mech.weapons.S, s.pilot.weapon]) {
     slot.lockT ??= 0;
     slot.lockTarget ??= null;

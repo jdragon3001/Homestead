@@ -66,7 +66,7 @@ export class Hud {
     this.prompt.style.cssText = 'position:absolute;bottom:80px;left:50%;transform:translateX(-50%);font-size:13px;color:#e8d8a0;background:rgba(10,14,18,.7);padding:4px 14px;border-radius:4px;display:none;letter-spacing:1px;';
     this.hint = document.createElement('div');
     this.hint.style.cssText = 'position:absolute;top:34px;left:24px;font-size:11px;color:#98a888;background:rgba(10,14,18,.55);padding:6px 10px;border-radius:4px;line-height:1.7;';
-    this.hint.innerHTML = 'WASD move · Shift overdrive · mouse aim (click to lock)<br>LMB/RMB/E fire · R reload · G hold: mount/dismount<br><b>B</b> actions (barn/fields/freighter) · V V alarm · O settings';
+    this.hint.innerHTML = 'WASD move · Shift overdrive · mouse aim (click to lock)<br>LMB/RMB/E fire · R reload · G hold: mount/dismount<br><b>B</b> actions (barn/fields/freighter) · V V alarm · O settings<br>Tab hold: orders · 2/3/4 hot-swap neighbors · F back slot';
     this.root.append(this.clock, this.heat, this.msg, this.reticle, this.hitMarker, this.lockHint, this.ammo, this.doll, this.radio, this.prompt, this.hint);
     parent.appendChild(this.root);
     setTimeout(() => { this.hint.style.display = 'none'; }, 45_000);

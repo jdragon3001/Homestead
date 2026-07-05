@@ -1,0 +1,61 @@
+{
+  "assistRadiusM": 150,
+  "engageStopM": 26,
+  "chaseRadiusBaseM": 90,
+  "retreatCabPct": 0.25,
+  "stipendPerWeek": 900,
+  "aimSpreadDeg": 3.5,
+  "fireRangeM": 70,
+  "repairPerDayPct": 1.0,
+  "ejectSurvival": 0.6,
+  "familySize": 3,
+  "weaponTiers": [
+    {
+      "damage": 40,
+      "fireRate": 5
+    },
+    {
+      "damage": 40,
+      "fireRate": 8
+    },
+    {
+      "damage": 55,
+      "fireRate": 9
+    },
+    {
+      "damage": 70,
+      "fireRate": 10
+    },
+    {
+      "damage": 90,
+      "fireRate": 11
+    }
+  ],
+  "orderComplianceBase": 0.75,
+  "roster": [
+    {
+      "farm": "north",
+      "chassis": "longstride",
+      "names": [
+        "Dane Petrov",
+        "Ira Petrov"
+      ]
+    },
+    {
+      "farm": "east",
+      "chassis": "widow",
+      "names": [
+        "June Okafor",
+        "Sam Okafor"
+      ]
+    },
+    {
+      "farm": "west",
+      "chassis": "jackknife",
+      "names": [
+        "Colt Vance",
+        "Mae Vance"
+      ]
+    }
+  ]
+}

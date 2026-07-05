@@ -10,6 +10,7 @@ import spawnJson from '../../data/spawn_tables.json';
 import turretsJson from '../../data/turrets.json';
 import worldJson from '../../data/world.json';
 import vfxJson from '../../data/vfx.json';
+import alliesJson from '../../data/allies.json';
 
 type FieldSpec = Record<string, 'number' | 'string' | 'boolean' | 'object' | 'array'>;
 
@@ -76,6 +77,11 @@ export function validateAll(): void {
   }, 'world');
   if (worldJson.breachNodes.length !== 6) throw new SchemaError('world.breachNodes: exactly 6 required');
   check(vfxJson, { gibCap: 'number', gibFreezeS: 'number', decalCap: 'number', goreSliderDefault: 'number' }, 'vfx');
+  check(alliesJson, {
+    assistRadiusM: 'number', engageStopM: 'number', retreatCabPct: 'number', stipendPerWeek: 'number',
+    fireRangeM: 'number', weaponTiers: 'array', roster: 'array', familySize: 'number',
+  }, 'allies');
+  if (alliesJson.roster.length !== 3) throw new SchemaError('allies.roster: exactly 3 neighbor pilots (§10.1)');
 }
 
 validateAll();
@@ -91,6 +97,7 @@ export const DATA = {
   turrets: turretsJson,
   world: worldJson,
   vfx: vfxJson,
+  allies: alliesJson,
 } as const;
 
 export type MechDef = (typeof mechsJson)['workhorse'];

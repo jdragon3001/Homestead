@@ -18,6 +18,7 @@ import { turretSystem } from './turrets';
 import { freighterArrive, freighterDepart, freighterSell } from './economy';
 import { handleCommand } from './commands';
 import { peopleSystem, soundAlarm, duskCallout, breachCallout, dawnCallout, onPilotKilled } from './people';
+import { createAllies, allySystem, allyWeekly, allyDaily, giveOrder, type OrderType } from './allies';
 
 export const TICK_DT = 1 / DATA.time.tickHz;
 
@@ -27,7 +28,9 @@ export function newRun(seed: string, knobs?: Partial<Knobs>): GameState {
     breachBudgetMult: knobs?.breachBudgetMult ?? 1,
     aggressionMult: knobs?.aggressionMult ?? 1,
   };
-  return createRun(seed, k, seedRng(seed), k.startingCredits);
+  const s = createRun(seed, k, seedRng(seed), k.startingCredits);
+  s.allies = createAllies(s); // 3 neighbor pilots (§10.1)
+  return s;
 }
 
 export function simulate(state: GameState, input: TickInput): SimEvent[] {
@@ -48,14 +51,19 @@ export function simulate(state: GameState, input: TickInput): SimEvent[] {
     } else if (e.type === 'dusk') {
       freighterDepart(state, events);
       duskCallout(state, events);
-    } else if (e.type === 'newDay' && (e as { dayOfWeek?: number }).dayOfWeek === DATA.time.freighterDay) {
-      freighterArrive(state, events);
+    } else if (e.type === 'newDay') {
+      allyDaily(state);
+      if ((e as { dayOfWeek?: number }).dayOfWeek === DATA.time.freighterDay) {
+        freighterArrive(state, events);
+        allyWeekly(state, events);
+      }
     }
   }
   mechSystem(state, input, TICK_DT, events);
   combatSystem(state, input, TICK_DT, events);
   directorSystem(state, TICK_DT, events);
   enemySystem(state, TICK_DT, events);
+  allySystem(state, TICK_DT, events);
   turretSystem(state, TICK_DT, events);
   farmSystem(state, TICK_DT, events);
   dawnCleanupSystem(state, TICK_DT, events);
@@ -116,6 +124,52 @@ function applyCommands(state: GameState, input: TickInput, events: SimEvent[]): 
         const seconds = (cmd as { seconds: number }).seconds;
         const ticks = Math.round(seconds / TICK_DT);
         for (let i = 0; i < ticks; i++) timeSystem(state, TICK_DT, events);
+        break;
+      }
+      case 'allyOrder': {
+        const c = cmd as unknown as { ally: number | 'all'; order: OrderType; x: number; z: number };
+        let x = c.x, z = c.z;
+        if (c.order === 'holdNode') {
+          let bd = 1e9;
+          for (const n of DATA.world.breachNodes) {
+            const d = Math.hypot(n.x - c.x, n.z - c.z);
+            if (d < bd) { bd = d; x = n.x; z = n.z; }
+          }
+        }
+        giveOrder(state, c.ally, c.order, x, z, events);
+        break;
+      }
+      case 'hotSwap': {
+        // §10.5: possess a living allied mech; the vacated mech resumes AI
+        const c = cmd as unknown as { ally: number };
+        const a = state.allies.find((al) => al.id === c.ally);
+        if (!a || !a.pilotAlive || a.mech.destroyed || state.controlling !== 'pilot' || !state.pilot.alive) {
+          events.push({ type: 'cmdFail', why: 'no link to that mech' });
+          break;
+        }
+        const own = state.mech;
+        state.mech = a.mech;
+        a.mech = own;
+        state.player.mode = 'mech';
+        events.push({ type: 'hotSwap', name: a.name, chassis: state.mech.chassis });
+        break;
+      }
+      case 'claimMech': {
+        // §10.3: dead pilot + intact mech → player-claimable
+        const c = cmd as unknown as { ally: number };
+        const a = state.allies.find((al) => al.id === c.ally);
+        if (!a || a.pilotAlive || a.mech.destroyed || a.mechClaimed) {
+          events.push({ type: 'cmdFail', why: 'nothing to claim' });
+          break;
+        }
+        a.mechClaimed = true;
+        if (!state.ownedChassis.includes(a.mech.chassis)) state.ownedChassis.push(a.mech.chassis);
+        if (state.mech.destroyed) {
+          state.mech = a.mech;
+          events.push({ type: 'mechClaimed', name: a.name, chassis: state.mech.chassis, replaced: true });
+        } else {
+          events.push({ type: 'mechClaimed', name: a.name, chassis: a.mech.chassis, replaced: false });
+        }
         break;
       }
       default:

@@ -1,7 +1,7 @@
 // Procedural Workhorse: chunky welded-plate silhouette (Overview §2), named parts for
 // locational damage viz. Articulated hip/knee walk cycle, arm recoil, damage sparks (§4.1).
 import * as THREE from 'three';
-import type { GameState } from '../sim/state';
+import type { GameState, MechState } from '../sim/state';
 import { toon } from './toon';
 import { terrainHeight } from './terrain';
 import { isCrawling } from '../sim/state';
@@ -11,7 +11,7 @@ export interface MechView {
   parts: Record<string, THREE.Group>;
   chassis: string;
   recoil(slot: string): void;
-  sync(state: GameState, walkPhase: number): void;
+  sync(m: MechState, walkPhase: number): void;
 }
 
 // per-chassis silhouette knobs (§4 roster)
@@ -147,11 +147,10 @@ export function buildMech(chassis = 'workhorse'): MechView {
 
   const damageTint = new THREE.Color();
   let lastT = performance.now();
-  function sync(state: GameState, walkPhase: number): void {
+  function sync(m: MechState, walkPhase: number): void {
     const now = performance.now();
     const dt = Math.min(0.1, (now - lastT) / 1000);
     lastT = now;
-    const m = state.mech;
     root.position.set(m.pos.x, 0, m.pos.z);
     root.rotation.y = m.yaw;
     const crawling = isCrawling(m);
