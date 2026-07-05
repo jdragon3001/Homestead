@@ -57,6 +57,7 @@ function farmCompound(g: THREE.Group, fx: number, fz: number, interactive: boole
   const doorFrame = box(toon(0xe8dcc0), 8.4, 8.4, 0.4, fx - 40, 4.2, fz + 7.1);
   const doorDark = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 7.8), new THREE.MeshBasicMaterial({ color: 0x1c1410 }));
   doorDark.position.set(fx - 40, 3.9, fz + 7.32);
+  doorDark.visible = !interactive; // player barn stands open — armory inside
   const trimX = box(toon(0xe8dcc0), 0.5, 10, 0.5, fx - 48.2, 5, fz + 7.2);
   const trimX2 = box(toon(0xe8dcc0), 0.5, 10, 0.5, fx - 31.8, 5, fz + 7.2);
   // silo: corrugated cylinder + cap
@@ -120,6 +121,56 @@ function farmCompound(g: THREE.Group, fx: number, fz: number, interactive: boole
     grp.visible = false;
     return grp;
   };
+  if (interactive) {
+    // ARMORY INTERIOR — visible through the open door; racks fill from renderer's ArmoryWall
+    const bx = fx - 40, bz = fz; // barn center; walls x±8, z±7
+    const room = new THREE.Group();
+    room.name = 'armoryRoom';
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(15.6, 13.6), texToon(0x9a7b52, plank, [6, 5]));
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(bx, 0.06, bz);
+    const innerMat = texToon(0x7a5644, plank, [5, 2]);
+    const backWall = new THREE.Mesh(new THREE.PlaneGeometry(15.6, 9.6), innerMat);
+    backWall.position.set(bx, 4.8, bz - 6.85);
+    const leftWall = new THREE.Mesh(new THREE.PlaneGeometry(13.6, 9.6), innerMat);
+    leftWall.rotation.y = Math.PI / 2;
+    leftWall.position.set(bx - 7.85, 4.8, bz);
+    const rightWall = new THREE.Mesh(new THREE.PlaneGeometry(13.6, 9.6), innerMat);
+    rightWall.rotation.y = -Math.PI / 2;
+    rightWall.position.set(bx + 7.85, 4.8, bz);
+    // pegboard: the weapon wall (renderer hangs models on it)
+    const pegboard = new THREE.Mesh(new THREE.PlaneGeometry(13, 6), toon(0x4e4238));
+    pegboard.position.set(bx, 3.8, bz - 6.7);
+    for (let rr = 0; rr < 3; rr++) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(13, 0.12, 0.1), toon(0x2e2620));
+      rail.position.set(bx, 2.1 + rr * 1.7, bz - 6.62);
+      room.add(rail);
+    }
+    // workbench along the right wall
+    const benchTop = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.18, 6), texToon(0xb08a5a, plank, [1, 3]));
+    benchTop.position.set(bx + 6.9, 1.15, bz + 1.5);
+    for (const [lx, lz] of [[-0.6, -2.6], [0.6, -2.6], [-0.6, 2.6], [0.6, 2.6]] as const) {
+      room.add(box(toon(0x5a4632), 0.16, 1.1, 0.16, bx + 6.9 + lx, 0.55, bz + 1.5 + lz));
+    }
+    const vise = box(toon(0x555a60), 0.4, 0.35, 0.5, bx + 6.9, 1.4, bz - 0.6);
+    const toolbox = box(toon(0xb03a30), 0.7, 0.35, 0.4, bx + 6.9, 1.42, bz + 2.4);
+    // crates + barrel along the left wall
+    for (let ci = 0; ci < 3; ci++) {
+      const crate = box(texToon(0xa8875a, plank, [1, 1]), 1.3, 1.1, 1.3, bx - 6.6 + (ci % 2) * 0.3, 0.55 + (ci > 1 ? 1.15 : 0), bz + 2 + (ci % 2) * 1.8);
+      crate.rotation.y = ci * 0.3;
+      room.add(crate);
+    }
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.4, 10), toon(0x4e6a52));
+    barrel.position.set(bx - 6.5, 0.7, bz - 2.2);
+    // hanging work light
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.6, 4), toon(0x222222));
+    cord.position.set(bx, 8.2, bz - 2);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe2a0 }));
+    bulb.name = 'window'; // joins the night-glow toggle
+    bulb.position.set(bx, 7.35, bz - 2);
+    room.add(floor, backWall, leftWall, rightWall, pegboard, benchTop, vise, toolbox, barrel, cord, bulb);
+    g.add(room);
+  }
   if (interactive) { // §13 scars track the PLAYER homestead only
     const houseBoards = mkBoards(fx + 10, 3.4, fz + 21.2, 8);
     const barnBoards = mkBoards(fx - 40, 4.2, fz + 7.15, 10);

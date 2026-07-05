@@ -11,6 +11,7 @@ import { EnemyView } from './enemyView';
 import { FxView } from './fxView';
 import { GibSystem } from './gibs';
 import { FarmView } from './farmView';
+import { ArmoryView } from './armoryView';
 import type { SimEvent } from '../sim/events';
 import { DATA } from '../core/data';
 
@@ -23,6 +24,7 @@ export class GameRenderer {
   pilotView: ReturnType<typeof buildPilot>;
   enemyView: EnemyView;
   farmView: FarmView;
+  armory: ArmoryView;
   fx: FxView;
   gibs: GibSystem;
   private crate: THREE.Mesh;
@@ -61,6 +63,7 @@ export class GameRenderer {
     this.scene.add(this.world, this.dome, this.mechView.root, this.pilotView.root);
     this.enemyView = new EnemyView(this.scene);
     this.farmView = new FarmView(this.scene);
+    this.armory = new ArmoryView(this.scene);
     this.fx = new FxView(this.scene);
     this.gibs = new GibSystem(this.scene);
     this.crate = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.2, 1.6), new THREE.MeshToonMaterial({ color: 0xd8b04a }));
@@ -98,6 +101,22 @@ export class GameRenderer {
       this.world.traverse((o) => { if (o.userData['camCollider']) this.camColliders!.push(o); });
     }
     return this.camColliders;
+  }
+
+  /** Barn armory showroom: dolly inside while the barn menu is open nearby. */
+  private armoryLight: THREE.PointLight | null = null;
+  setArmoryShowroom(menuOpen: boolean, px: number, pz: number): void {
+    const b = DATA.world.playerFarm.barn;
+    const near = menuOpen && Math.hypot(px - b.x, pz - b.z) < 30;
+    this.rig.showroom = near
+      ? { pos: new THREE.Vector3(b.x + 1.5, 4.6, b.z + 4.8), look: new THREE.Vector3(b.x, 3.6, b.z - 6.5) }
+      : null;
+    if (near && !this.armoryLight) {
+      this.armoryLight = new THREE.PointLight(0xffd8a0, 60, 30, 1.6);
+      this.armoryLight.position.set(b.x, 6.8, b.z - 2);
+      this.scene.add(this.armoryLight);
+    }
+    if (this.armoryLight) this.armoryLight.visible = near;
   }
 
   /** Route sim events to VFX/feel systems. Called from the tick loop. */
@@ -182,6 +201,7 @@ export class GameRenderer {
     this.lastPos = { x: focus.x, z: focus.z };
 
     this.sky.sync(state, focus.x, focus.z);
+    this.armory.sync(state);
     // windmill fans idle in the breeze (render-only)
     if (!this.millFans) {
       this.millFans = [];

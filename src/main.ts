@@ -333,9 +333,14 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
   };
   const loop = new FixedLoop(loopHooks);
 
+  let menuRef: { visible: boolean } | null = null; // assigned once the B menu exists (rigSync starts earlier)
   // rig follows input yaw/pitch (unless the death-cam owns the camera)
   const rigSync = () => {
     if (!gfx.rig.cinematic) {
+      {
+        const p = state.player.mode === 'mech' ? state.mech.pos : state.pilot.pos;
+        gfx.setArmoryShowroom(menuRef?.visible ?? false, p.x, p.z);
+      }
       gfx.rig.yaw = input.yaw;
       gfx.rig.pitch = input.pitch;
     }
@@ -347,6 +352,7 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
   const adminOn = new URLSearchParams(location.search).get('admin') === '1' || import.meta.env.DEV;
   const debug = adminOn ? new DebugConsole(app, input, loop, () => state) : null;
   const menu = new ContextMenu(app, input, () => state);
+  menuRef = menu;
   menu.suiteOpen = () => suite.toggle(true);
   setInterval(() => menu.refresh(), 1000);
   const suite = new Suite(app, input, () => state);

@@ -56,7 +56,15 @@ export class CameraRig {
     this.trauma = Math.min(1, this.trauma + amount);
   }
 
+  /** When set, the camera dollies to this interior shot (barn armory) and ignores collision. */
+  showroom: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
+
   sync(state: GameState, colliders: THREE.Object3D[], sprinting: boolean, aiming: boolean, dt: number): void {
+    if (this.showroom) {
+      this.camera.position.lerp(this.showroom.pos, 1 - Math.exp(-dt * 9));
+      this.camera.lookAt(this.showroom.look);
+      return;
+    }
     if (this.cinematic) {
       this.yaw += dt * 0.35;
       this.pitch = 0.32;
