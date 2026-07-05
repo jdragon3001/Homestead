@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { DATA } from '../core/data';
 import type { GameState } from '../sim/state';
 import { toon, toonRamp } from './toon';
+import { mergeGeos } from './enemyView';
 
 const MAX_PLANTS = 4 * 8 * 8 + 16;
 
@@ -22,38 +23,54 @@ const CROP_SHAPE: Record<string, [number, number, number]> = {
 };
 
 function cowGeo(): THREE.BufferGeometry {
-  // body + head + 4 stub legs fused for instancing
+  // sculpted holstein: body + spots + head + snout + ears + horns + tail + udder, fused
   const parts: THREE.BufferGeometry[] = [];
+  const tones: number[] = [];
+  const add = (geo: THREE.BufferGeometry, tone: number) => { parts.push(geo); tones.push(tone); };
   const body = new THREE.BoxGeometry(1.5, 1.1, 2.5);
   body.translate(0, 1.25, 0);
-  parts.push(body);
+  add(body, 0xf2eee6);
+  // hide spots: thin dark slabs on the flanks
+  for (const [sx, sy, sz, w, hh] of [[-0.76, 1.4, 0.5, 0.02, 0.55], [0.76, 1.2, -0.4, 0.02, 0.7], [-0.76, 1.1, -0.7, 0.02, 0.45], [0.76, 1.5, 0.7, 0.02, 0.4]] as const) {
+    const spot = new THREE.BoxGeometry(w, hh, hh * 1.4);
+    spot.translate(sx, sy, sz);
+    add(spot, 0x2e2a28);
+  }
+  const back = new THREE.BoxGeometry(1.52, 0.06, 1.1);
+  back.translate(0, 1.82, -0.3);
+  add(back, 0x2e2a28);
   const head = new THREE.BoxGeometry(0.7, 0.7, 0.8);
   head.translate(0, 1.55, 1.55);
-  parts.push(head);
+  add(head, 0xf2eee6);
   const snout = new THREE.BoxGeometry(0.5, 0.35, 0.3);
   snout.translate(0, 1.35, 2.0);
-  parts.push(snout);
+  add(snout, 0xe8b8a8);
+  for (const es of [-1, 1]) {
+    const ear = new THREE.BoxGeometry(0.28, 0.12, 0.2);
+    ear.translate(es * 0.48, 1.75, 1.5);
+    add(ear, 0xe0d8c8);
+    const horn = new THREE.ConeGeometry(0.06, 0.22, 5);
+    horn.rotateZ(-es * 0.7);
+    horn.translate(es * 0.3, 1.98, 1.45);
+    add(horn, 0xe8e0c8);
+  }
+  const tail = new THREE.CylinderGeometry(0.04, 0.06, 0.9, 4);
+  tail.rotateX(0.35);
+  tail.translate(0, 1.35, -1.35);
+  add(tail, 0xd8d0c0);
+  const udder = new THREE.SphereGeometry(0.3, 6, 5);
+  udder.translate(0, 0.72, -0.55);
+  add(udder, 0xf0c8b8);
   for (const [lx, lz] of [[-0.5, -0.9], [0.5, -0.9], [-0.5, 0.9], [0.5, 0.9]] as const) {
+    const hoof = new THREE.BoxGeometry(0.3, 0.18, 0.3);
+    hoof.translate(lx, 0.09, lz);
+    add(hoof, 0x3a342e);
     const leg = new THREE.BoxGeometry(0.28, 0.8, 0.28);
     leg.translate(lx, 0.4, lz);
-    parts.push(leg);
+    add(leg, 0xf2eee6);
   }
   // manual merge (positions+normals), same trick as enemyView
-  const nonIdx = parts.map((g) => g.toNonIndexed());
-  let total = 0;
-  for (const g of nonIdx) total += g.getAttribute('position').count;
-  const pos = new Float32Array(total * 3);
-  const nor = new Float32Array(total * 3);
-  let off = 0;
-  for (const g of nonIdx) {
-    pos.set(g.getAttribute('position').array as Float32Array, off * 3);
-    nor.set(g.getAttribute('normal').array as Float32Array, off * 3);
-    off += g.getAttribute('position').count;
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  return out;
+  return mergeGeos(parts, tones);
 }
 
 export class FarmView {
@@ -76,7 +93,7 @@ export class FarmView {
     this.plants.count = 0;
     scene.add(this.plants);
 
-    this.cattle = new THREE.InstancedMesh(cowGeo(), new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp() }), 16);
+    this.cattle = new THREE.InstancedMesh(cowGeo(), new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp(), vertexColors: true }), 16);
     this.cattle.frustumCulled = false;
     this.cattle.castShadow = true;
     scene.add(this.cattle);
@@ -253,23 +270,61 @@ export class FarmView {
     for (const npc of state.npcs) {
       let g = this.npcs.get(npc.id);
       if (!g) {
+        // articulated little farmer: legs, overalls torso, shirt arms, head w/ hat variant
         g = new THREE.Group();
-        const h = npc.role === 'kid' ? 1.1 : 1.6;
-        const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, h * 0.55, 4, 8), toon(npc.role === 'spouse' ? 0x8a4a6a : 0x4a7a8a));
-        body.position.y = h * 0.55;
-        body.castShadow = true;
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), toon(0xd8b08a));
+        const kid = npc.role === 'kid';
+        const h = kid ? 1.1 : 1.6;
+        const shirt = npc.role === 'spouse' ? 0x8a4a6a : kid ? 0xc8a03c : 0x4a7a8a;
+        const overall = 0x3a5a80;
+        const skin = 0xd8b08a;
+        for (const lsd of [-1, 1]) {
+          const legM = new THREE.Mesh(new THREE.BoxGeometry(0.15, h * 0.42, 0.16), toon(overall));
+          legM.position.set(lsd * 0.1, h * 0.21, 0);
+          legM.name = lsd < 0 ? 'legL' : 'legR';
+          const boot = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.09, 0.24), toon(0x4a3828));
+          boot.position.set(lsd * 0.1, 0.05, 0.03);
+          g.add(legM, boot);
+        }
+        const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, h * 0.38, 0.26), toon(shirt));
+        torso.position.y = h * 0.6;
+        torso.castShadow = true;
+        const bib = new THREE.Mesh(new THREE.BoxGeometry(0.3, h * 0.3, 0.06), toon(overall));
+        bib.position.set(0, h * 0.56, 0.14);
+        for (const asd of [-1, 1]) {
+          const arm = new THREE.Mesh(new THREE.BoxGeometry(0.11, h * 0.34, 0.12), toon(shirt));
+          arm.position.set(asd * 0.28, h * 0.6, 0);
+          arm.name = asd < 0 ? 'armL' : 'armR';
+          const hand = new THREE.Mesh(new THREE.SphereGeometry(0.06, 5, 4), toon(skin));
+          hand.position.set(asd * 0.28, h * 0.4, 0);
+          g.add(arm, hand);
+        }
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), toon(skin));
         head.position.y = h;
-        const hat = npc.role === 'kid'
+        const hat = kid
           ? new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), toon(0xc85a3c))
           : new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.42, 0.1, 10), toon(0xd8c090));
-        hat.position.y = h + (npc.role === 'kid' ? 0.06 : 0.16);
-        g.add(body, head, hat);
+        hat.position.y = h + (kid ? 0.06 : 0.16);
+        g.add(torso, bib, head, hat);
+        if (!kid) {
+          const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.16, 8), toon(0xd8c090));
+          crown.position.y = h + 0.25;
+          g.add(crown);
+        } else {
+          const brim = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.03, 0.16), toon(0xc85a3c));
+          brim.position.set(0, h + 0.05, 0.22);
+          g.add(brim);
+        }
         this.scene.add(g);
         this.npcs.set(npc.id, g);
       }
       g.visible = npc.alive && !npc.inBunker;
-      const bob = Math.abs(Math.sin(performance.now() / 220 + npc.id)) * 0.05;
+      const t = performance.now() / 220 + npc.id;
+      const bob = Math.abs(Math.sin(t)) * 0.05;
+      const sw = Math.sin(t) * 0.3; // limb swing sells the stride
+      for (const [nm, ph] of [['legL', 1], ['legR', -1], ['armL', -1], ['armR', 1]] as const) {
+        const limb = g.getObjectByName(nm);
+        if (limb) limb.rotation.x = sw * ph;
+      }
       g.position.set(npc.pos.x, bob, npc.pos.z);
     }
 
