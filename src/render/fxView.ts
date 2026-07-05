@@ -68,14 +68,27 @@ export class FxView {
         if (e['weapon'] === 'flamer') break;
         const yaw = e['yaw'] as number;
         const x = e['x'] as number, z = e['z'] as number;
-        const len = 30;
+        const arm = e['arm'] as string;
+        // muzzle sits on the firing arm, tracer ENDS at the reticle impact point —
+        // the visible line converges exactly where the player aimed (G12 feel fix)
+        const sideM = arm === 'L' ? -1.9 : arm === 'R' ? 1.9 : 0;
+        const muzzleY = terrainHeight(x, z) + (arm === 'P' ? 1.5 : arm === 'S' ? 6.6 : 4.7);
+        const mx = x + Math.sin(yaw) * 0.4 - Math.cos(yaw) * sideM;
+        const mz = z + Math.cos(yaw) * 0.4 + Math.sin(yaw) * sideM;
+        const dist = Math.max(8, Math.min(150, (e['aimDist'] as number | undefined) ?? 40));
+        const ex = x + Math.sin(yaw) * dist;
+        const ez = z + Math.cos(yaw) * dist;
+        const ey = terrainHeight(ex, ez) + 1.2; // vermin body height — where the reticle rests
+        const from = new THREE.Vector3(mx, muzzleY, mz);
+        const to = new THREE.Vector3(ex, ey, ez);
+        const len = from.distanceTo(to);
         const tr = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, len), this.tracerMat);
-        tr.position.set(x + Math.sin(yaw) * len * 0.5, terrainHeight(x, z) + 4.5, z + Math.cos(yaw) * len * 0.5);
-        tr.rotation.y = yaw;
+        tr.position.copy(from).add(to).multiplyScalar(0.5);
+        tr.lookAt(to);
         this.scene.add(tr);
         this.tracers.push({ mesh: tr, t: V.tracerS, max: V.tracerS });
-        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.5, 6, 6), this.tracerMat);
-        fl.position.set(x + Math.sin(yaw) * 2, terrainHeight(x, z) + 4.5, z + Math.cos(yaw) * 2);
+        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.4, 6, 6), this.tracerMat);
+        fl.position.copy(from);
         this.scene.add(fl);
         this.flashes.push({ mesh: fl, t: V.muzzleFlashS, max: V.muzzleFlashS });
         // muzzle light pop (night pop especially)

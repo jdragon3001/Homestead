@@ -225,7 +225,7 @@ function tryFire(state: GameState, slotKey: ArmKey, slot: WeaponSlotState, input
   const yaw = input.yaw;
   const ox = m.pos.x + Math.sin(yaw) * 2.5;
   const oz = m.pos.z + Math.cos(yaw) * 2.5;
-  events.push({ type: 'shot', arm: slotKey, weapon: slot.id, x: ox, z: oz, yaw, recoil: def.recoil });
+  events.push({ type: 'shot', arm: slotKey, weapon: slot.id, x: ox, z: oz, yaw, recoil: def.recoil, aimDist: input.aimDist });
 
   if (slot.id === 'flamer') {
     fireFlamer(state, yaw, events);
@@ -292,7 +292,7 @@ function tryFire(state: GameState, slotKey: ArmKey, slot: WeaponSlotState, input
   }
 
   const pellets = def.pellets ?? 1;
-  const spread = ((def.spreadDeg ?? 0) * Math.PI) / 180 * mdef(state.mech).spreadMult * skillMod(state, 'spreadMult');
+  const spread = ((def.spreadDeg ?? 0) * Math.PI) / 180 * mdef(state.mech).spreadMult * skillMod(state, 'spreadMult') * (input.aim ? 0.45 : 1);
   for (let i = 0; i < pellets; i++) {
     const a = yaw + (rand(state.rng) - 0.5) * 2 * spread;
     const speed = def.projectileSpeed ?? 200;
@@ -545,7 +545,7 @@ function tryFirePilot(state: GameState, input: TickInput, events: SimEvent[]): v
   slot.cooldownT = 1 / def.fireRate;
   slot.mag -= 1;
   const p = state.pilot;
-  events.push({ type: 'shot', arm: 'P', weapon: slot.id, x: p.pos.x, z: p.pos.z, yaw: input.yaw, recoil: def.recoil });
+  events.push({ type: 'shot', arm: 'P', weapon: slot.id, x: p.pos.x, z: p.pos.z, yaw: input.yaw, recoil: def.recoil, aimDist: input.aimDist });
   const spread = ((def.spreadDeg ?? 0) * Math.PI) / 180;
   for (let i = 0; i < (def.pellets ?? 1); i++) {
     const a = input.yaw + (rand(state.rng) - 0.5) * 2 * spread;
