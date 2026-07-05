@@ -35,8 +35,8 @@ export function showRunSetup(
     <div style="font-size:26px;letter-spacing:6px;color:#e8d8a0;margin-bottom:2px;">HOMESTEAD</div>
     <div style="font-size:11px;color:#88a878;margin-bottom:18px;">greenreach valley · vertical slice</div>
     <div style="display:grid;grid-template-columns:130px 1fr;gap:8px;align-items:center;font-size:13px;">
-      <label>Pilot</label><input id="rs-pilot" style="${INPUT_CSS}" value="Wes" maxlength="16">
-      <label>Spouse</label><input id="rs-spouse" style="${INPUT_CSS}" value="Rosa" maxlength="16">
+      <label>Pilot</label><div><span style="font-size:18px;">👨‍🌾</span> <input id="rs-pilot" style="${INPUT_CSS}" value="Wes" maxlength="16"></div>
+      <label>Spouse</label><div><span style="font-size:18px;">👩‍🌾</span> <input id="rs-spouse" style="${INPUT_CSS}" value="Rosa" maxlength="16"></div>
       <label>Starting credits</label><select id="rs-credits" style="${INPUT_CSS}">
         ${DATA.economy.startingCreditsOptions.map((c) => `<option value="${c}" ${c === DATA.economy.defaultStartingCredits ? 'selected' : ''}>${c}</option>`).join('')}
       </select>
@@ -144,6 +144,7 @@ export function showResults(parent: HTMLElement, r: ResultsPayload, onRestart: (
   box.style.cssText = BOX_CSS;
   const kills = Object.entries(r.kills).map(([k, v]) => `${DATA.enemies[k as keyof typeof DATA.enemies]?.name ?? k} ×${v}`).join(' · ') || 'none';
   box.innerHTML = `
+    <div style="font-size:26px;letter-spacing:4px;">🪦🌾</div>
     <div style="font-size:13px;color:#a88;letter-spacing:3px;">THE VALLEY FELL</div>
     <div style="font-size:44px;color:#e8d8a0;margin:6px 0;">${r.nights} <span style="font-size:16px;">NIGHTS</span></div>
     <div style="font-size:12px;color:#88a878;margin-bottom:14px;">${newBest ? 'NEW PERSONAL BEST' : `personal best: ${Math.max(best, r.nights)}`}</div>
@@ -153,7 +154,7 @@ export function showResults(parent: HTMLElement, r: ResultsPayload, onRestart: (
       <div>kills</div><div>${kills}</div>
       <div>people lost</div><div style="color:#d88a7a;">${r.peopleLost.join(', ') || 'nobody'}</div>
       <div>mechs lost</div><div>${r.mechsLost}</div>
-      <div>meta-XP banked</div><div>${r.xp} XP (spend UI arrives in M4)</div>
+      <div>meta-XP banked</div><div>${r.xp} XP — spend it in MECH-DADDY LEGACY on the next run screen</div>
     </div>
     <button id="res-restart" style="${BTN_CSS}">ONE MORE RUN</button>
   `;

@@ -125,6 +125,7 @@ export function buildMech(chassis = 'workhorse'): MechView {
   const sparkAnchors: Record<string, [number, number, number]> = {
     cab: [0.8, 5.6 + dy, 1.0], lArm: [-look.cabW / 2 - 0.7, 5.0 + dy, 1.2], rArm: [look.cabW / 2 + 0.7, 5.0 + dy, 1.2], lLeg: [-1.1, 1.6, 0.6], rLeg: [1.1, 1.6, 0.6],
   };
+  for (const legKey of Object.keys(legGroups)) sparkAnchors[legKey] ??= [legKey.startsWith('l') ? -1.1 : 1.1, 1.6, -0.8]; // widow rear legs
   for (const [key, [sx, sy, sz]] of Object.entries(sparkAnchors)) {
     const sp = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.16), sparkMat);
     sp.position.set(sx, sy, sz);
@@ -196,8 +197,8 @@ export function buildMech(chassis = 'workhorse'): MechView {
           mat.color.copy(damageTint);
         }
       });
-      const spark = sparks.get(key)!;
-      spark.visible = p.hp > 0 && frac < 0.6 && Math.sin(now / 47 + key.length * 3) > (frac < 0.25 ? -0.2 : 0.55);
+      const spark = sparks.get(key);
+      if (spark) spark.visible = p.hp > 0 && frac < 0.6 && Math.sin(now / 47 + key.length * 3) > (frac < 0.25 ? -0.2 : 0.55);
     }
     smoke.visible = m.parts.cab.hp / m.parts.cab.max < 0.6;
     if (smoke.visible) {

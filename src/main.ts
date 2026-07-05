@@ -74,6 +74,11 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
   };
   applySettings();
   showSettingsPanel(app, settings, applySettings);
+  if (!cfg.resume && state.time.nightsSurvived === 0) {
+    setTimeout(() => {
+      hud.radioSay(`${cfg.spouseName}: Fields won't plant themselves, hon. B by the field. Freighter's here — sell and order before dusk.`, 10);
+    }, 3000);
+  }
   window.addEventListener('pointerdown', () => audio.ensure(), { once: true });
   window.addEventListener('keydown', () => audio.ensure(), { once: true });
   input.queueCommand({ c: 'setNames', pilot: cfg.pilotName, spouse: cfg.spouseName });

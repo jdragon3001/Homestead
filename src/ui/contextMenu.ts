@@ -115,6 +115,11 @@ export class ContextMenu {
       this.head('FREIGHTER (leaves at dusk)');
       const manifest = Object.entries(s.granary).filter(([k, v]) => !k.startsWith('__') && v > 0);
       const total = manifest.reduce((a, [, v]) => a + v, 0);
+      // SELL manifest breakdown (§14): itemized, food already deducted at arrival (§7.6)
+      for (const [crop, v] of manifest) {
+        this.note(`  ${DATA.crops[crop as keyof typeof DATA.crops]?.name ?? crop}: ${v} cr`);
+      }
+      if (s.meatFood > 0) this.note(`  smoked meat held: ${s.meatFood} food`);
       this.btn(`SELL manifest (+${total} cr)`, total > 0 ? () => q({ c: 'sellAll' }) : null);
       for (const cow of s.cattle) {
         if (!cow.dead && cow.ageWeeks >= eco.cattleMatureWeeks) {

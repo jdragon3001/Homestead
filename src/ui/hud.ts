@@ -26,10 +26,20 @@ export class Hud {
   private hitMarker: HTMLDivElement;
   private hitT = 0;
   private lockHint: HTMLDivElement;
+  private pipL!: HTMLDivElement;
+  private pipR!: HTMLDivElement;
+  private pipS!: HTMLDivElement;
+  private dayPanel!: HTMLDivElement;
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
     this.root.style.cssText = 'position:absolute;inset:0;pointer-events:none;font-family:ui-monospace,monospace;color:#e8e2d0;text-shadow:0 1px 2px #000;';
+    // CRT skin (§14): scanlines + vignette + subtle green phosphor tint
+    const crt = document.createElement('div');
+    crt.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:50;'
+      + 'background:repeating-linear-gradient(0deg,rgba(0,0,0,.09) 0 1px,transparent 1px 3px);'
+      + 'box-shadow:inset 0 0 180px rgba(0,0,0,.55), inset 0 0 60px rgba(40,80,40,.12);mix-blend-mode:multiply;';
+    this.root.appendChild(crt);
     this.clock = document.createElement('div');
     this.clock.style.cssText = 'position:absolute;top:10px;left:50%;transform:translateX(-50%);font-size:14px;background:rgba(10,14,18,.55);padding:6px 14px;border-radius:4px;letter-spacing:1px;';
     this.heat = document.createElement('div');
@@ -47,6 +57,12 @@ export class Hud {
     this.lockHint = document.createElement('div');
     this.lockHint.style.cssText = 'position:absolute;top:54%;left:50%;transform:translateX(-50%);font-size:12px;color:#e8d8a0;background:rgba(10,14,18,.7);padding:3px 12px;border-radius:4px;display:none;letter-spacing:2px;';
     this.lockHint.textContent = 'CLICK TO AIM';
+    this.pipL = document.createElement('div');
+    this.pipL.style.cssText = 'position:absolute;top:50%;left:calc(50% - 46px);transform:translateY(-50%);font-size:8px;letter-spacing:1px;color:#cfe3b8;writing-mode:vertical-rl;';
+    this.pipR = document.createElement('div');
+    this.pipR.style.cssText = 'position:absolute;top:50%;left:calc(50% + 40px);transform:translateY(-50%);font-size:8px;letter-spacing:1px;color:#cfe3b8;writing-mode:vertical-rl;';
+    this.pipS = document.createElement('div');
+    this.pipS.style.cssText = 'position:absolute;top:calc(50% + 30px);left:50%;transform:translateX(-50%);font-size:8px;letter-spacing:1px;color:#e8d8a0;';
     this.ammo = document.createElement('div');
     this.ammo.style.cssText = 'position:absolute;bottom:44px;left:50%;transform:translateX(-50%);font-size:12px;letter-spacing:1px;background:rgba(10,14,18,.5);padding:3px 10px;border-radius:3px;white-space:pre;';
     this.doll = document.createElement('div');
@@ -64,10 +80,12 @@ export class Hud {
     this.radio.style.cssText = 'position:absolute;top:52px;left:50%;transform:translateX(-50%);font-size:13px;color:#a8d8b8;background:rgba(10,14,18,.65);padding:4px 12px;border-radius:3px;display:none;font-style:italic;';
     this.prompt = document.createElement('div');
     this.prompt.style.cssText = 'position:absolute;bottom:80px;left:50%;transform:translateX(-50%);font-size:13px;color:#e8d8a0;background:rgba(10,14,18,.7);padding:4px 14px;border-radius:4px;display:none;letter-spacing:1px;';
+    this.dayPanel = document.createElement('div');
+    this.dayPanel.style.cssText = 'position:absolute;top:34px;right:24px;font-size:11px;color:#a8c898;background:rgba(10,14,18,.55);padding:7px 11px;border-radius:4px;line-height:1.7;white-space:pre;display:none;border:1px solid #2a3a2a;';
     this.hint = document.createElement('div');
     this.hint.style.cssText = 'position:absolute;top:34px;left:24px;font-size:11px;color:#98a888;background:rgba(10,14,18,.55);padding:6px 10px;border-radius:4px;line-height:1.7;';
     this.hint.innerHTML = 'WASD move · Shift overdrive · mouse aim (click to lock)<br>LMB/RMB/E fire · R reload · G hold: mount/dismount<br><b>B</b> actions (barn/fields/freighter) · V V alarm · O settings<br>Tab hold: orders · 2/3/4 hot-swap neighbors · F back slot';
-    this.root.append(this.clock, this.heat, this.msg, this.reticle, this.hitMarker, this.lockHint, this.ammo, this.doll, this.radio, this.prompt, this.hint);
+    this.root.append(this.clock, this.heat, this.msg, this.reticle, this.hitMarker, this.lockHint, this.pipL, this.pipR, this.pipS, this.ammo, this.doll, this.radio, this.prompt, this.hint, this.dayPanel);
     parent.appendChild(this.root);
     setTimeout(() => { this.hint.style.display = 'none'; }, 45_000);
   }
@@ -105,6 +123,28 @@ export class Hud {
     } else {
       timer = `NIGHT ${ts.nightIndex} — dawn in ${Math.ceil(nightLengthS(ts.nightIndex) - ts.tInPhaseS)}s`;
     }
+    // day panel (§14): checklist, granary, food forecast, freighter countdown
+    if (ts.phase === 'day') {
+      this.dayPanel.style.display = 'block';
+      const granary = Object.entries(s.granary).filter(([k, v]) => !k.startsWith('__') && v > 0)
+        .reduce((a, [, v]) => a + v, 0);
+      const people = (s.pilot.alive ? 1 : 0) + s.npcs.filter((n) => n.alive).length + s.shelteredCount;
+      const foodNeed = people * DATA.economy.foodPerPersonWeek;
+      const daysToFreighter = (DATA.time.freighterDay - ts.dayOfWeek + DATA.time.daysPerWeek) % DATA.time.daysPerWeek;
+      const planted = s.plots.filter((p) => p.stage !== 'empty' && p.stage !== 'harvested').length;
+      const mature = s.plots.filter((p) => p.stage === 'mature').length;
+      const chk = (done: boolean, label: string) => `${done ? '☑' : '☐'} ${label}`;
+      this.dayPanel.textContent =
+        `— DAY LEDGER —\n`
+        + chk(planted > 0, `fields planted (${planted}/${s.plots.length})`) + '\n'
+        + chk(mature === 0, mature > 0 ? `HARVEST READY ×${mature}` : 'harvest clear') + '\n'
+        + chk(s.turrets.some((t) => !t.destroyed), 'perimeter gun up') + '\n'
+        + `granary ${granary} cr · food need ${foodNeed}/wk\n`
+        + (s.freighterPresent ? 'FREIGHTER ON THE PAD' : `freighter in ${daysToFreighter === 0 ? DATA.time.daysPerWeek : daysToFreighter} day(s)`);
+    } else {
+      this.dayPanel.style.display = 'none';
+    }
+
     this.clock.textContent = `W${ts.week} D${ts.dayOfWeek} · Nights ${ts.nightsSurvived} · ${timer} · ${s.credits} cr · ${s.player.mode.toUpperCase()}`;
     this.heatFill.style.width = `${s.mech.heat}%`;
     this.heatFill.style.background = s.mech.forcedVent ? '#e84c3c' : '#e8a33c';
@@ -127,7 +167,19 @@ export class Hud {
       this.ammo.textContent = s.mech.loadout === 'work'
         ? 'WORK LOADOUT — no weapons (swap at barn)'
         : `${fmt('L', w.L)}  ${fmt('R', w.R)}  ${fmt('S', w.S)}${lockTxt}${bTxt}${s.mech.braced ? '  ⚓BRACED' : ''}`;
+      // ammo pips around the reticle (§14)
+      const pips = (slot: typeof w.L, cap = 12) => {
+        if (slot.id === null) return '';
+        const def = DATA.weapons[slot.id as keyof typeof DATA.weapons];
+        const mag = def.mag <= 0 ? 0 : Math.round((slot.mag / def.mag) * Math.min(cap, def.mag));
+        const total = Math.min(cap, Math.max(1, def.mag));
+        return slot.reloadT > 0 ? '◌'.repeat(total) : '▮'.repeat(mag) + '▯'.repeat(total - mag);
+      };
+      this.pipL.textContent = pips(w.L);
+      this.pipR.textContent = pips(w.R);
+      this.pipS.textContent = pips(w.S, 8);
     } else {
+      this.pipL.textContent = ''; this.pipR.textContent = ''; this.pipS.textContent = '';
       const p = s.pilot.weapon;
       this.ammo.textContent = `HP:${Math.max(0, Math.ceil(s.pilot.hp))}  SG:${p.mag}/${p.reserve}${p.reloadT > 0 ? ' RLD' : ''}  repair:${s.pilot.repairCharges}`;
     }
