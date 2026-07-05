@@ -23,6 +23,9 @@ export class Hud {
   private radioT = 0;
   private prompt: HTMLDivElement;
   private hint: HTMLDivElement;
+  private hitMarker: HTMLDivElement;
+  private hitT = 0;
+  private lockHint: HTMLDivElement;
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -38,6 +41,12 @@ export class Hud {
     this.msg.style.cssText = 'position:absolute;bottom:15%;left:50%;transform:translateX(-50%);font-size:15px;color:#cfe3b8;background:rgba(10,14,18,.6);padding:4px 12px;border-radius:4px;display:none;';
     this.reticle = document.createElement('div');
     this.reticle.style.cssText = 'position:absolute;top:50%;left:50%;width:6px;height:6px;margin:-3px;border:1.5px solid #e8e2d0;border-radius:50%;opacity:.9;';
+    this.hitMarker = document.createElement('div');
+    this.hitMarker.style.cssText = 'position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:18px;font-weight:bold;opacity:0;transition:opacity .18s;';
+    this.hitMarker.textContent = '✕';
+    this.lockHint = document.createElement('div');
+    this.lockHint.style.cssText = 'position:absolute;top:54%;left:50%;transform:translateX(-50%);font-size:12px;color:#e8d8a0;background:rgba(10,14,18,.7);padding:3px 12px;border-radius:4px;display:none;letter-spacing:2px;';
+    this.lockHint.textContent = 'CLICK TO AIM';
     this.ammo = document.createElement('div');
     this.ammo.style.cssText = 'position:absolute;bottom:44px;left:50%;transform:translateX(-50%);font-size:12px;letter-spacing:1px;background:rgba(10,14,18,.5);padding:3px 10px;border-radius:3px;white-space:pre;';
     this.doll = document.createElement('div');
@@ -58,9 +67,20 @@ export class Hud {
     this.hint = document.createElement('div');
     this.hint.style.cssText = 'position:absolute;top:34px;left:24px;font-size:11px;color:#98a888;background:rgba(10,14,18,.55);padding:6px 10px;border-radius:4px;line-height:1.7;';
     this.hint.innerHTML = 'WASD move · Shift overdrive · mouse aim (click to lock)<br>LMB/RMB/E fire · R reload · G hold: mount/dismount<br><b>B</b> actions (barn/fields/freighter) · V V alarm · O settings';
-    this.root.append(this.clock, this.heat, this.msg, this.reticle, this.ammo, this.doll, this.radio, this.prompt, this.hint);
+    this.root.append(this.clock, this.heat, this.msg, this.reticle, this.hitMarker, this.lockHint, this.ammo, this.doll, this.radio, this.prompt, this.hint);
     parent.appendChild(this.root);
     setTimeout(() => { this.hint.style.display = 'none'; }, 45_000);
+  }
+
+  hitMark(kill: boolean): void {
+    this.hitMarker.style.color = kill ? '#ff5c3c' : '#e8e2d0';
+    this.hitMarker.style.fontSize = kill ? '24px' : '18px';
+    this.hitMarker.style.opacity = '1';
+    this.hitT = kill ? 0.28 : 0.14;
+  }
+
+  setPointerLocked(locked: boolean): void {
+    this.lockHint.style.display = locked ? 'none' : 'block';
   }
 
   radioSay(text: string, seconds = 5): void {
@@ -137,6 +157,10 @@ export class Hud {
       this.prompt.style.display = 'none';
     }
 
+    if (this.hitT > 0) {
+      this.hitT -= dt;
+      if (this.hitT <= 0) this.hitMarker.style.opacity = '0';
+    }
     if (this.msgT > 0) {
       this.msgT -= dt;
       if (this.msgT <= 0) this.msg.style.display = 'none';

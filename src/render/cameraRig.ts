@@ -18,6 +18,26 @@ export class CameraRig {
     this.camera = new THREE.PerspectiveCamera(C.fovDeg, aspect, 0.3, 2500);
   }
 
+  /** Parallax fix: shots must land under the reticle. Intersect the camera-center ray
+   *  with the combat plane and return the yaw from the shooter to that point. */
+  aimYawFor(state: GameState): number {
+    const p = state.player.mode === 'mech' ? state.mech.pos : state.pilot.pos;
+    const o = this.camera.position;
+    if (o.lengthSq() < 1) return this.yaw; // camera not synced yet (first ticks)
+    const dir = new THREE.Vector3(
+      Math.sin(this.yaw) * Math.cos(this.pitch),
+      -Math.sin(this.pitch),
+      Math.cos(this.yaw) * Math.cos(this.pitch),
+    );
+    const planeY = 1.2; // vermin body height — where shots should land
+    let t = dir.y < -0.02 ? (planeY - o.y) / dir.y : 60;
+    t = Math.max(10, Math.min(150, t));
+    const tx = o.x + dir.x * t;
+    const tz = o.z + dir.z * t;
+    if (Math.hypot(tx - p.x, tz - p.z) < 4) return this.yaw; // aiming at own feet: keep camera yaw
+    return Math.atan2(tx - p.x, tz - p.z);
+  }
+
   addTrauma(amount: number): void {
     this.trauma = Math.min(1, this.trauma + amount);
   }

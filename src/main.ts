@@ -73,8 +73,10 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig): void {
       if (over) return;
       if (performance.now() < hitStopUntil) return; // hit-stop: sim freezes, render breathes
       if (input.consumeShoulderSwap()) gfx.rig.shoulderRight = !gfx.rig.shoulderRight;
+      gfx.rig.yaw = input.yaw;
+      gfx.rig.pitch = input.pitch;
       const i = input.sample();
-      i.yaw = input.yaw;
+      i.yaw = gfx.rig.aimYawFor(state); // parallax-corrected: shots land under the reticle
       if (forced && forced.ticks > 0) {
         Object.assign(i, forced.input);
         forced.ticks -= 1;
@@ -114,6 +116,12 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig): void {
             break;
           case 'hitStop':
             hitStopUntil = performance.now() + (ev['ms'] as number);
+            break;
+          case 'ichor':
+            if (ev['byPlayer'] === true) hud.hitMark(false);
+            break;
+          case 'enemyKilled':
+            if (ev['byPlayer'] === true) hud.hitMark(true);
             break;
           case 'droneLanded':
             hud.say('Ammo drop. Grab it.');
@@ -163,6 +171,7 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig): void {
     },
     render(_alphaS: number) {
       gfx.render(state, sprinting, aiming);
+      hud.setPointerLocked(input.pointerLocked);
       hud.sync(state, 1 / 60);
       minimap.sync(state);
       audio.syncAmbient(state);
@@ -197,6 +206,7 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig): void {
     get state() { return state; },
     input,
     loop,
+    gfx,
     step(nTicks: number) {
       for (let i = 0; i < nTicks; i++) {
         hitStopUntil = 0;

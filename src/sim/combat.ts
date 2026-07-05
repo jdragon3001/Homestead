@@ -31,10 +31,11 @@ function rollHitPart(state: GameState, e: EnemyState, aiming: boolean, legBias: 
   return 'body';
 }
 
-export function damageEnemy(state: GameState, e: EnemyState, amount: number, part: 'body' | 'leg' | 'sac', events: SimEvent[], opts: { fromMech?: boolean; hitStopMs?: number } = {}): void {
+export function damageEnemy(state: GameState, e: EnemyState, amount: number, part: 'body' | 'leg' | 'sac', events: SimEvent[], opts: { fromMech?: boolean; byPlayer?: boolean; hitStopMs?: number } = {}): void {
   if (e.dead) return;
   const def = DATA.enemies[e.kind as keyof typeof DATA.enemies];
-  events.push({ type: 'ichor', x: e.pos.x, z: e.pos.z });
+  const byPlayer = opts.byPlayer ?? opts.fromMech === true;
+  events.push({ type: 'ichor', x: e.pos.x, z: e.pos.z, byPlayer });
 
   if (part === 'leg') {
     // spread onto a surviving leg
@@ -76,7 +77,7 @@ export function damageEnemy(state: GameState, e: EnemyState, amount: number, par
     state.xpBank += def.xp;
     state.stats.creditsEarned += def.bounty;
     state.stats.kills[e.kind] = (state.stats.kills[e.kind] ?? 0) + 1;
-    events.push({ type: 'enemyKilled', id: e.id, kind: e.kind, x: e.pos.x, z: e.pos.z, bounty: def.bounty });
+    events.push({ type: 'enemyKilled', id: e.id, kind: e.kind, x: e.pos.x, z: e.pos.z, bounty: def.bounty, byPlayer });
   }
 }
 
@@ -374,7 +375,7 @@ function hitEnemies(state: GameState, pr: Projectile, events: SimEvent[]): boole
     if (Math.hypot(e.pos.x - pr.x, e.pos.z - pr.z) <= def.radiusM + 0.4) {
       const w = wdef(pr.weapon);
       const part = rollHitPart(state, e, false, pr.weapon === 'scatter_cannon' ? 1.8 : 1);
-      damageEnemy(state, e, pr.damage, part, events, { fromMech: pr.arm !== null, hitStopMs: w?.hitStopMs ?? 0 });
+      damageEnemy(state, e, pr.damage, part, events, { fromMech: pr.arm !== null, byPlayer: true, hitStopMs: w?.hitStopMs ?? 0 });
       // knockback pushes light vermin
       if (w && w.knockback > 0) {
         const len = Math.hypot(pr.vx, pr.vz) || 1;
