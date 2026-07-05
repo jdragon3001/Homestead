@@ -11,6 +11,8 @@ export class CameraRig {
   yaw = 0;
   pitch = -0.12;
   shoulderRight = true;
+  /** Death-cam: slow orbit around the wreck while the results screen waits. */
+  cinematic = false;
   private ray = new THREE.Raycaster();
   private trauma = 0; // screen shake budget (§3.1) fed by combat (P3)
   shakeScale = 1; // user slider (P7 settings)
@@ -49,10 +51,14 @@ export class CameraRig {
   }
 
   sync(state: GameState, colliders: THREE.Object3D[], sprinting: boolean, aiming: boolean, dt: number): void {
+    if (this.cinematic) {
+      this.yaw += dt * 0.35;
+      this.pitch = 0.32;
+    }
     const mech = state.player.mode === 'mech';
     const target = mech ? state.mech.pos : state.pilot.pos;
     const headY = mech ? 5.2 : 1.6;
-    const boom = aiming ? C.boomAimM : mech ? C.boomMechM : C.boomFootM;
+    const boom = this.cinematic ? 26 : aiming ? C.boomAimM : mech ? C.boomMechM : C.boomFootM;
     const side = (this.shoulderRight ? 1 : -1) * (mech ? 1.6 : 0.55);
 
     const right = new THREE.Vector3(-Math.cos(this.yaw), 0, Math.sin(this.yaw)).multiplyScalar(side); // fwd×up

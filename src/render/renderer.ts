@@ -88,6 +88,10 @@ export class GameRenderer {
       switch (e.type) {
         case 'shot':
           this.rig.addTrauma((e['recoil'] as number) * V.traumaPerShotMult * 3);
+          this.mechView.recoil(e['arm'] as string);
+          break;
+        case 'enemyAttack':
+          this.enemyView.attackPulse(e['id'] as number);
           break;
         case 'gib':
           this.gibs.burst(e['x'] as number, e['z'] as number, 'vermin', V.gibsPerLegLoss);

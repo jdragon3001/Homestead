@@ -73,8 +73,10 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig): void {
       if (over) return;
       if (performance.now() < hitStopUntil) return; // hit-stop: sim freezes, render breathes
       if (input.consumeShoulderSwap()) gfx.rig.shoulderRight = !gfx.rig.shoulderRight;
-      gfx.rig.yaw = input.yaw;
-      gfx.rig.pitch = input.pitch;
+      if (!gfx.rig.cinematic) {
+        gfx.rig.yaw = input.yaw;
+        gfx.rig.pitch = input.pitch;
+      }
       const i = input.sample();
       i.yaw = gfx.rig.aimYawFor(state); // parallax-corrected: shots land under the reticle
       if (forced && forced.ticks > 0) {
@@ -163,7 +165,13 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig): void {
             if (!over) {
               over = true;
               void saves.saveMeta(state.xpBank);
-              showResults(app, e as unknown as ResultsPayload, () => location.reload());
+              // death-cam beat: slow orbit before the results land
+              gfx.rig.cinematic = true;
+              const payload = e as unknown as ResultsPayload;
+              setTimeout(() => {
+                gfx.rig.cinematic = false;
+                showResults(app, payload, () => location.reload());
+              }, 2800);
             }
             break;
         }
@@ -180,10 +188,12 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig): void {
   };
   const loop = new FixedLoop(loopHooks);
 
-  // rig follows input yaw/pitch
+  // rig follows input yaw/pitch (unless the death-cam owns the camera)
   const rigSync = () => {
-    gfx.rig.yaw = input.yaw;
-    gfx.rig.pitch = input.pitch;
+    if (!gfx.rig.cinematic) {
+      gfx.rig.yaw = input.yaw;
+      gfx.rig.pitch = input.pitch;
+    }
     requestAnimationFrame(rigSync);
   };
   rigSync();

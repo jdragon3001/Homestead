@@ -10,7 +10,51 @@ const CROP_COLORS: Record<string, number> = {
   quickroot: 0xd8843c,
   dome_wheat: 0xe8c86a,
   sugarleaf: 0x8fd44c,
+  glasscorn: 0xa8e8e0,
 };
+
+// per-crop silhouette via non-uniform scale of the shared cone (wheat tall, quickroot squat, sugarleaf bushy)
+const CROP_SHAPE: Record<string, [number, number, number]> = {
+  quickroot: [1.25, 0.6, 1.25],
+  dome_wheat: [0.6, 1.7, 0.6],
+  sugarleaf: [1.15, 1.0, 1.15],
+  glasscorn: [0.5, 2.1, 0.5],
+};
+
+function cowGeo(): THREE.BufferGeometry {
+  // body + head + 4 stub legs fused for instancing
+  const parts: THREE.BufferGeometry[] = [];
+  const body = new THREE.BoxGeometry(1.5, 1.1, 2.5);
+  body.translate(0, 1.25, 0);
+  parts.push(body);
+  const head = new THREE.BoxGeometry(0.7, 0.7, 0.8);
+  head.translate(0, 1.55, 1.55);
+  parts.push(head);
+  const snout = new THREE.BoxGeometry(0.5, 0.35, 0.3);
+  snout.translate(0, 1.35, 2.0);
+  parts.push(snout);
+  for (const [lx, lz] of [[-0.5, -0.9], [0.5, -0.9], [-0.5, 0.9], [0.5, 0.9]] as const) {
+    const leg = new THREE.BoxGeometry(0.28, 0.8, 0.28);
+    leg.translate(lx, 0.4, lz);
+    parts.push(leg);
+  }
+  // manual merge (positions+normals), same trick as enemyView
+  const nonIdx = parts.map((g) => g.toNonIndexed());
+  let total = 0;
+  for (const g of nonIdx) total += g.getAttribute('position').count;
+  const pos = new Float32Array(total * 3);
+  const nor = new Float32Array(total * 3);
+  let off = 0;
+  for (const g of nonIdx) {
+    pos.set(g.getAttribute('position').array as Float32Array, off * 3);
+    nor.set(g.getAttribute('normal').array as Float32Array, off * 3);
+    off += g.getAttribute('position').count;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  return out;
+}
 
 export class FarmView {
   private plants: THREE.InstancedMesh;
@@ -32,21 +76,39 @@ export class FarmView {
     this.plants.count = 0;
     scene.add(this.plants);
 
-    const cowGeo = new THREE.BoxGeometry(1.6, 1.2, 2.6);
-    cowGeo.translate(0, 1.1, 0);
-    this.cattle = new THREE.InstancedMesh(cowGeo, new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp() }), 16);
+    this.cattle = new THREE.InstancedMesh(cowGeo(), new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp() }), 16);
     this.cattle.frustumCulled = false;
+    this.cattle.castShadow = true;
     scene.add(this.cattle);
 
     // freighter: heavy hull hovering over the depot pad on freighter day
     this.freighter = new THREE.Group();
     const hull = new THREE.Mesh(new THREE.BoxGeometry(22, 8, 14), toon(0x6a7078));
     hull.position.y = 8;
+    hull.castShadow = true;
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(8, 5, 5), toon(0x7d858e));
+    nose.position.set(0, 8, 9);
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(6, 2.4, 3), toon(0x9aa3ab));
+    bridge.position.set(0, 13, 4);
+    const bridgeGlass = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 1.4), new THREE.MeshBasicMaterial({ color: 0x8fd8e8 }));
+    bridgeGlass.position.set(0, 13, 5.55);
     const belly = new THREE.Mesh(new THREE.BoxGeometry(14, 3, 9), toon(0x4a5058));
     belly.position.y = 3.5;
     const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.6, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffb02a }));
     beacon.position.set(0, 13, 0);
-    this.freighter.add(hull, belly, beacon);
+    beacon.name = 'beacon';
+    const thrusterMat = new THREE.MeshBasicMaterial({ color: 0x7ac8ff, transparent: true, opacity: 0.7 });
+    for (const [tx, tz] of [[-9, -5], [9, -5], [-9, 5], [9, 5]] as const) {
+      const t = new THREE.Mesh(new THREE.ConeGeometry(1.1, 2.6, 8), thrusterMat);
+      t.rotation.x = Math.PI;
+      t.position.set(tx, 3.2, tz);
+      t.name = 'thruster';
+      this.freighter.add(t);
+    }
+    // stenciled hull stripe
+    const stripe = new THREE.Mesh(new THREE.PlaneGeometry(20, 1.6), new THREE.MeshBasicMaterial({ color: 0xd8b04a }));
+    stripe.position.set(0, 8, 7.05);
+    this.freighter.add(hull, nose, bridge, bridgeGlass, belly, beacon, stripe);
     this.freighter.position.set(DATA.world.depot.x, 0, DATA.world.depot.z);
     this.freighter.visible = false;
     scene.add(this.freighter);
@@ -84,7 +146,9 @@ export class FarmView {
         if (!pl.alive || n >= MAX_PLANTS) continue;
         this.dummy.position.set(plot.x + pl.ox, 0, plot.z + pl.oz);
         const s = 0.25 + growth * 0.75;
-        this.dummy.scale.set(s, s * (plot.stage === 'mature' ? 1.15 : 1), s);
+        const shape = CROP_SHAPE[plot.crop] ?? [1, 1, 1];
+        const sway = plot.stage === 'mature' ? 1 + Math.sin(performance.now() / 800 + pl.ox + pl.oz) * 0.04 : 1;
+        this.dummy.scale.set(s * shape[0], s * shape[1] * (plot.stage === 'mature' ? 1.15 : 1) * sway, s * shape[2]);
         this.dummy.rotation.set(0, (pl.ox * 7 + pl.oz * 13) % 3, 0);
         this.dummy.updateMatrix();
         this.plants.setMatrixAt(n, this.dummy.matrix);
@@ -102,8 +166,9 @@ export class FarmView {
     let c = 0;
     for (const cow of state.cattle) {
       if (c >= 16) break;
-      this.dummy.position.set(cow.pos.x, cow.dead ? -0.6 : 0, cow.pos.z);
-      this.dummy.rotation.set(cow.dead ? 1.2 : 0, (cow.id * 1.7) % 6.28, 0);
+      const graze = cow.dead ? 0 : Math.sin(performance.now() / 1400 + cow.id * 2.3) * 0.05;
+      this.dummy.position.set(cow.pos.x, (cow.dead ? -0.6 : 0) + Math.abs(graze), cow.pos.z);
+      this.dummy.rotation.set((cow.dead ? 1.2 : 0) + graze, (cow.id * 1.7) % 6.28, 0);
       const grown = 0.5 + 0.5 * Math.min(1, cow.ageWeeks / DATA.economy.cattleMatureWeeks);
       this.dummy.scale.setScalar(grown);
       this.dummy.updateMatrix();
@@ -175,17 +240,55 @@ export class FarmView {
         const h = npc.role === 'kid' ? 1.1 : 1.6;
         const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, h * 0.55, 4, 8), toon(npc.role === 'spouse' ? 0x8a4a6a : 0x4a7a8a));
         body.position.y = h * 0.55;
+        body.castShadow = true;
         const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), toon(0xd8b08a));
         head.position.y = h;
-        g.add(body, head);
+        const hat = npc.role === 'kid'
+          ? new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), toon(0xc85a3c))
+          : new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.42, 0.1, 10), toon(0xd8c090));
+        hat.position.y = h + (npc.role === 'kid' ? 0.06 : 0.16);
+        g.add(body, head, hat);
         this.scene.add(g);
         this.npcs.set(npc.id, g);
       }
       g.visible = npc.alive && !npc.inBunker;
-      g.position.set(npc.pos.x, 0, npc.pos.z);
+      const bob = Math.abs(Math.sin(performance.now() / 220 + npc.id)) * 0.05;
+      g.position.set(npc.pos.x, bob, npc.pos.z);
     }
 
     this.freighter.visible = state.freighterPresent;
-    if (state.freighterPresent) this.freighter.position.y = Math.sin(performance.now() / 900) * 0.4;
+    if (state.freighterPresent) {
+      this.freighter.position.y = Math.sin(performance.now() / 900) * 0.4;
+      const beacon = this.freighter.getObjectByName('beacon') as THREE.Mesh;
+      (beacon.material as THREE.MeshBasicMaterial).color.setHex(Math.sin(performance.now() / 300) > 0 ? 0xffb02a : 0x804d10);
+      for (const o of this.freighter.children) {
+        if (o.name === 'thruster') o.scale.y = 0.85 + Math.sin(performance.now() / 90 + o.position.x) * 0.2;
+      }
+    }
+
+    // sprinkler spray while plots are watered by day
+    if (state.time.phase === 'day') {
+      for (let i = 0; i < this.sprinklers.length; i++) {
+        const g = this.sprinklers[i]!;
+        const sp = state.sprinklers[i];
+        let spray = g.getObjectByName('spray') as THREE.Mesh | undefined;
+        if (!spray) {
+          spray = new THREE.Mesh(
+            new THREE.ConeGeometry(1.6, 0.5, 10, 1, true),
+            new THREE.MeshBasicMaterial({ color: 0x9ad8f0, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }),
+          );
+          spray.name = 'spray';
+          spray.position.y = 1.75;
+          g.add(spray);
+        }
+        spray.visible = !!sp && !sp.destroyed;
+        spray.rotation.y = performance.now() / 400;
+      }
+    } else {
+      for (const g of this.sprinklers) {
+        const spray = g.getObjectByName('spray');
+        if (spray) spray.visible = false;
+      }
+    }
   }
 }

@@ -53,6 +53,11 @@ export class EnemyView {
   private meshes: Record<string, THREE.InstancedMesh> = {};
   private dummy = new THREE.Object3D();
   private color = new THREE.Color();
+  private pulses = new Map<number, number>(); // id → time the lunge pulse started
+
+  attackPulse(id: number): void {
+    this.pulses.set(id, performance.now());
+  }
 
   constructor(scene: THREE.Scene) {
     const mk = (geo: THREE.BufferGeometry, color: number): THREE.InstancedMesh => {
@@ -95,6 +100,22 @@ export class EnemyView {
         const bob = Math.abs(Math.sin(timeS * (e.kind === 'skitter' ? 14 : 6) + e.id * 1.7)) * 0.08;
         this.dummy.scale.setScalar(skitterScale);
         this.dummy.position.y = groundY + bob;
+        // spitter sac breathing
+        if (e.kind === 'spitter' && e.sacHp > 0) {
+          const breathe = 1 + Math.sin(timeS * 2.4 + e.id) * 0.05;
+          this.dummy.scale.y *= breathe;
+        }
+        // lunge pulse: rear up + stretch for 220ms after an attack
+        const p0 = this.pulses.get(e.id);
+        if (p0 !== undefined) {
+          const k = 1 - (performance.now() - p0) / 220;
+          if (k <= 0) this.pulses.delete(e.id);
+          else {
+            this.dummy.scale.z *= 1 + k * 0.5;
+            this.dummy.rotation.x = -k * 0.5;
+            this.dummy.position.y += k * 0.3;
+          }
+        }
       }
       if (e.attached) {
         this.dummy.position.y = terrainHeight(state.mech.pos.x, state.mech.pos.z) + 2.2 + Math.sin(e.id) * 1.2; // clinging to the hull
