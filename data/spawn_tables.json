@@ -1,27 +1,126 @@
 {
-  "budget": { "base": 40, "linear": 22, "quad": 0.9 },
+  "budget": {
+    "base": 40,
+    "linear": 22,
+    "quad": 0.9
+  },
   "concurrentCap": 300,
   "surges": [
-    { "atFrac": 0.0, "rateMult": 0.6 },
-    { "atFrac": 0.125, "rateMult": 1.3 },
-    { "atFrac": 0.45, "rateMult": 1.7 },
-    { "atFrac": 0.75, "rateMult": 0.9 },
-    { "atFrac": 0.85, "rateMult": 2.4 }
+    {
+      "atFrac": 0.0,
+      "rateMult": 0.6
+    },
+    {
+      "atFrac": 0.125,
+      "rateMult": 1.3
+    },
+    {
+      "atFrac": 0.45,
+      "rateMult": 1.7
+    },
+    {
+      "atFrac": 0.75,
+      "rateMult": 0.9
+    },
+    {
+      "atFrac": 0.85,
+      "rateMult": 2.4
+    }
   ],
   "breachBands": [
-    { "fromNight": 1, "min": 1, "max": 1 },
-    { "fromNight": 5, "min": 2, "max": 2 },
-    { "fromNight": 10, "min": 2, "max": 2 },
-    { "fromNight": 16, "min": 2, "max": 3 },
-    { "fromNight": 25, "min": 3, "max": 4 },
-    { "fromNight": 35, "min": 3, "max": 5 }
+    {
+      "fromNight": 1,
+      "min": 1,
+      "max": 1
+    },
+    {
+      "fromNight": 5,
+      "min": 2,
+      "max": 2
+    },
+    {
+      "fromNight": 10,
+      "min": 2,
+      "max": 2
+    },
+    {
+      "fromNight": 16,
+      "min": 2,
+      "max": 3
+    },
+    {
+      "fromNight": 25,
+      "min": 3,
+      "max": 4
+    },
+    {
+      "fromNight": 35,
+      "min": 3,
+      "max": 5
+    }
   ],
   "composition": [
-    { "fromNight": 1, "weights": { "skitter": 1.0 } },
-    { "fromNight": 4, "weights": { "skitter": 0.82, "spitter": 0.18 } },
-    { "fromNight": 8, "weights": { "skitter": 0.7, "spitter": 0.3 } },
-    { "fromNight": 14, "weights": { "skitter": 0.62, "spitter": 0.38 } }
+    {
+      "fromNight": 1,
+      "weights": {
+        "skitter": 1.0
+      }
+    },
+    {
+      "fromNight": 4,
+      "weights": {
+        "skitter": 0.82,
+        "spitter": 0.18
+      }
+    },
+    {
+      "fromNight": 8,
+      "weights": {
+        "skitter": 0.62,
+        "spitter": 0.26,
+        "bruiser": 0.12
+      }
+    },
+    {
+      "fromNight": 14,
+      "weights": {
+        "skitter": 0.5,
+        "spitter": 0.26,
+        "bruiser": 0.14,
+        "shrieker": 0.1
+      }
+    },
+    {
+      "fromNight": 20,
+      "weights": {
+        "skitter": 0.42,
+        "spitter": 0.24,
+        "bruiser": 0.14,
+        "shrieker": 0.1,
+        "burrower": 0.1
+      }
+    },
+    {
+      "fromNight": 26,
+      "weights": {
+        "skitter": 0.38,
+        "spitter": 0.22,
+        "bruiser": 0.15,
+        "shrieker": 0.1,
+        "burrower": 0.1,
+        "broodmother": 0.05
+      }
+    }
   ],
   "statScaleAfterNight": 40,
-  "statScalePerNight": 0.02
+  "statScalePerNight": 0.02,
+  "bigOne": {
+    "fromNight": 30,
+    "everyMinNights": 8,
+    "everyMaxNights": 12
+  },
+  "staggeredBreaches": {
+    "fromNight": 16,
+    "maxOpenFrac": 0.5
+  }
 }

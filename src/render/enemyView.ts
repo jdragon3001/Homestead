@@ -49,6 +49,74 @@ function mergeGeos(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return out;
 }
 
+function bruiserGeo(): THREE.BufferGeometry {
+  const body = new THREE.SphereGeometry(1.4, 8, 6);
+  body.scale(1.15, 0.8, 1.3);
+  body.translate(0, 1.2, 0);
+  const head = new THREE.BoxGeometry(1.1, 0.8, 0.9);
+  head.translate(0, 1.5, 1.5);
+  const plateL = new THREE.BoxGeometry(0.3, 1.2, 1.8);
+  plateL.translate(-1.4, 1.3, 0);
+  const plateR = new THREE.BoxGeometry(0.3, 1.2, 1.8);
+  plateR.translate(1.4, 1.3, 0);
+  return mergeGeos([body, head, plateL, plateR]);
+}
+
+function shriekerGeo(): THREE.BufferGeometry {
+  const body = new THREE.SphereGeometry(0.55, 8, 6);
+  body.scale(1, 0.7, 1.4);
+  body.translate(0, 0.4, 0);
+  const wingL = new THREE.BoxGeometry(2.2, 0.08, 0.9);
+  wingL.translate(-1.3, 0.55, -0.1);
+  const wingR = new THREE.BoxGeometry(2.2, 0.08, 0.9);
+  wingR.translate(1.3, 0.55, -0.1);
+  return mergeGeos([body, wingL, wingR]);
+}
+
+function burrowerGeo(): THREE.BufferGeometry {
+  const segs: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 4; i++) {
+    const seg = new THREE.SphereGeometry(0.9 - i * 0.12, 8, 6);
+    seg.translate(0, 0.8, -i * 0.9);
+    segs.push(seg);
+  }
+  return mergeGeos(segs);
+}
+
+function broodmotherGeo(): THREE.BufferGeometry {
+  const body = new THREE.SphereGeometry(2.2, 10, 8);
+  body.scale(1.1, 0.85, 1.25);
+  body.translate(0, 1.9, 0);
+  const sac = new THREE.SphereGeometry(1.4, 8, 6);
+  sac.translate(0, 2.6, -1.8);
+  return mergeGeos([body, sac]);
+}
+
+function bigOneGeo(): THREE.BufferGeometry {
+  const body = new THREE.SphereGeometry(4.0, 10, 8);
+  body.scale(1.1, 0.95, 1.3);
+  body.translate(0, 4.6, 0);
+  const head = new THREE.BoxGeometry(2.6, 2.0, 2.4);
+  head.translate(0, 5.2, 4.6);
+  const plates: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 4; i++) {
+    const p = new THREE.BoxGeometry(1.6, 0.5, 1.8);
+    p.translate((i % 2 === 0 ? -1 : 1) * 2.2, 7.2, -2 + Math.floor(i / 2) * 3);
+    plates.push(p);
+  }
+  const legL = new THREE.CylinderGeometry(1.0, 1.3, 4.5, 8);
+  legL.translate(-2.4, 2.2, 0);
+  const legR = new THREE.CylinderGeometry(1.0, 1.3, 4.5, 8);
+  legR.translate(2.4, 2.2, 0);
+  return mergeGeos([body, head, ...plates, legL, legR]);
+}
+
+function moundGeo(): THREE.BufferGeometry {
+  const g = new THREE.ConeGeometry(1.8, 1.1, 10);
+  g.translate(0, 0.55, 0);
+  return g;
+}
+
 export class EnemyView {
   private meshes: Record<string, THREE.InstancedMesh> = {};
   private dummy = new THREE.Object3D();
@@ -74,12 +142,36 @@ export class EnemyView {
     };
     this.meshes['skitter'] = mk(skitterGeo(), 0x7a4f8e);
     this.meshes['spitter'] = mk(spitterGeo(), 0x5e8e4f);
+    this.meshes['bruiser'] = mk(bruiserGeo(), 0x8e5a3f);
+    this.meshes['shrieker'] = mk(shriekerGeo(), 0x9e8e4f);
+    this.meshes['burrower'] = mk(burrowerGeo(), 0x6f5a4a);
+    this.meshes['broodmother'] = mk(broodmotherGeo(), 0x9e4f7a);
+    this.meshes['big_one'] = mk(bigOneGeo(), 0x5a6e5a);
+    this.meshes['__mound'] = mk(moundGeo(), 0x7a5a3a);
   }
 
   sync(state: GameState, timeS: number): void {
-    const counts: Record<string, number> = { skitter: 0, spitter: 0 };
-    const base: Record<string, number> = { skitter: 0x7a4f8e, spitter: 0x5e8e4f };
+    const counts: Record<string, number> = { skitter: 0, spitter: 0, bruiser: 0, shrieker: 0, burrower: 0, broodmother: 0, big_one: 0, __mound: 0 };
+    const base: Record<string, number> = { skitter: 0x7a4f8e, spitter: 0x5e8e4f, bruiser: 0x8e5a3f, shrieker: 0x9e8e4f, burrower: 0x6f5a4a, broodmother: 0x9e4f7a, big_one: 0x5a6e5a };
     for (const e of state.enemies) {
+      // buried burrowers render only as a tremor mound
+      if (e.kind === 'burrower' && (e.burrow === 'under' || e.burrow === 'tremor')) {
+        if (e.burrow === 'tremor') {
+          const mm = this.meshes['__mound']!;
+          const mi = counts['__mound']!;
+          if (mi < MAX) {
+            counts['__mound'] = mi + 1;
+            this.dummy.position.set(e.pos.x, terrainHeight(e.pos.x, e.pos.z), e.pos.z);
+            this.dummy.rotation.set(0, 0, 0);
+            this.dummy.scale.setScalar(1 + Math.sin(timeS * 20) * 0.12);
+            this.dummy.updateMatrix();
+            mm.setMatrixAt(mi, this.dummy.matrix);
+            this.color.set(0x7a5a3a);
+            mm.setColorAt(mi, this.color);
+          }
+        }
+        continue;
+      }
       const mesh = this.meshes[e.kind];
       if (!mesh) continue;
       const i = counts[e.kind]!;
@@ -96,10 +188,16 @@ export class EnemyView {
         this.dummy.scale.set(1, 0.55, 1); // dragging low
         this.dummy.position.y = groundY + Math.sin(timeS * 6 + e.id) * 0.05;
       } else {
-        const skitterScale = e.kind === 'skitter' ? 1 : 1.4;
+        const skitterScale = e.kind === 'skitter' ? 1 : e.kind === 'spitter' ? 1.4 : 1;
         const bob = Math.abs(Math.sin(timeS * (e.kind === 'skitter' ? 14 : 6) + e.id * 1.7)) * 0.08;
         this.dummy.scale.setScalar(skitterScale);
         this.dummy.position.y = groundY + bob;
+        // shriekers fly (§6) — wing crash puts them on the deck
+        if (e.kind === 'shrieker' && e.flying) {
+          this.dummy.position.y = groundY + 7 + Math.sin(timeS * 2.2 + e.id) * 0.8;
+          this.dummy.rotation.z = Math.sin(timeS * 9 + e.id) * 0.25; // wing beat
+        }
+        if (e.kind === 'big_one' && e.mouthT > 0) this.dummy.rotation.x = -0.18; // rearing, mouth open
         // spitter sac breathing
         if (e.kind === 'spitter' && e.sacHp > 0) {
           const breathe = 1 + Math.sin(timeS * 2.4 + e.id) * 0.05;

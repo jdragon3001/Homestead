@@ -19,5 +19,12 @@
     "saleValuePerPlot": 800,
     "aggroWeightMult": 2.0,
     "foodValueMult": 1.0
+  },
+  "glasscorn": {
+    "name": "Glasscorn",
+    "growNights": 9,
+    "saleValuePerPlot": 1700,
+    "aggroWeightMult": 2.0,
+    "foodValueMult": 1.0
   }
 }

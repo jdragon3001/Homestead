@@ -61,6 +61,7 @@ export function mechSystem(s: GameState, input: TickInput, dt: number, events: S
   }
   const canOverdrive = m.ventT === 0 && !mechCrawling(s);
 
+  m.staggerT = Math.max(0, m.staggerT - dt);
   if (s.player.mode === 'mech') {
     // --- brace (§5.6): quick interact tap at an anchor toggles the locked stance
     if (input.interact && !s.player.mounting && nearAnchor(m.pos) && s.player.dismountHoldS < 0.45) {
@@ -86,7 +87,7 @@ export function mechSystem(s: GameState, input: TickInput, dt: number, events: S
     }
     const mag = Math.hypot(input.moveX, input.moveZ);
     m.overdriving = false;
-    if (mag > 0.01 && m.loadoutSwapT <= 0 && !m.braced) {
+    if (mag > 0.01 && m.loadoutSwapT <= 0 && !m.braced && m.staggerT <= 0) {
       const overdrive = input.sprint && canOverdrive;
       m.overdriving = overdrive;
       if (overdrive) {

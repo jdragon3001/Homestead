@@ -31,6 +31,7 @@ export interface NightPlan {
   budget: number;
   breaches: BreachPlan[];
   composition: Record<string, number>;
+  bigOne?: boolean; // §6: MASSIVE SIGNATURE night
 }
 
 export interface PartState { hp: number; max: number }
@@ -76,6 +77,7 @@ export interface MechState {
   overdriving: boolean;
   destroyed: boolean;
   overloadT: number;   // klaxon countdown once triggered; 0 = idle
+  staggerT: number;    // bruiser slam stagger (§6): brief control loss
   corrode: { part: MechPartId; t: number }[]; // CORRODE stacks (P3)
 }
 
@@ -117,6 +119,22 @@ export interface EnemyState {
   fleeing: boolean;   // dawn cleanup (P4)
   dead: boolean;
   corpseT: number;    // seconds until corpse despawn once dead
+  // --- M3 bestiary (§6)
+  plateHp: number[];  // armor plates; index 0 = headplate
+  chargeT: number;    // >0 while charging (bruiser/big one)
+  chargeCd: number;
+  chargeDir: { x: number; z: number } | null;
+  mouthT: number;     // big one: mouth exposed (×4 crit)
+  roarCd: number;
+  buffT: number;      // shrieker scream speed buff
+  screamCd: number;
+  flying: boolean;
+  carryId: number;    // -1 none; cattle id (or -3 pilot, npc id) being carried
+  carryT: number;     // grab window countdown (§6: 3s to shoot it down)
+  burrow: 'none' | 'under' | 'tremor' | 'surfaced';
+  burrowT: number;    // state timer
+  spawnCd: number;    // broodmother
+  spawnedCount: number;
 }
 
 export interface Projectile {
@@ -237,7 +255,7 @@ export interface GameState {
   weakenedStacks: number;
   sensorTier: number;
   bunkerDoorHp: number;
-  director: { spendCredit: number; spent: number; spawned: Record<string, number>; opened: string[] };
+  director: { spendCredit: number; spent: number; spawned: Record<string, number>; opened: string[]; lastBigOneNight?: number; bigOneSpawned?: boolean };
   dawnCleanupT: number;
   job: { type: 'plant' | 'harvest'; plotId: number; crop: string | null; t: number; total: number } | null;
   controlling: 'pilot' | 'spouse';
@@ -313,6 +331,7 @@ export function createMech(pos: Vec2, chassis = 'workhorse'): MechState {
     overdriving: false,
     destroyed: false,
     overloadT: 0,
+    staggerT: 0,
     corrode: [],
   };
 }
@@ -419,7 +438,7 @@ export function createRun(seed: string, knobs: Knobs, rng: RngState, startCredit
   };
 }
 
-export function createEnemy(id: number, kind: string, x: number, z: number, def: { hp: number; legs: number; legHp: number; sacHp?: number }): EnemyState {
+export function createEnemy(id: number, kind: string, x: number, z: number, def: { hp: number; legs: number; legHp: number; sacHp?: number; plates?: number; plateHp?: number; flying?: boolean }): EnemyState {
   return {
     id,
     kind,
@@ -440,5 +459,20 @@ export function createEnemy(id: number, kind: string, x: number, z: number, def:
     fleeing: false,
     dead: false,
     corpseT: 0,
+    plateHp: Array.from({ length: def.plates ?? 0 }, () => def.plateHp ?? 0),
+    chargeT: 0,
+    chargeCd: 0,
+    chargeDir: null,
+    mouthT: 0,
+    roarCd: 0,
+    buffT: 0,
+    screamCd: 0,
+    flying: def.flying === true,
+    carryId: -1,
+    carryT: 0,
+    burrow: kind === 'burrower' ? 'under' : 'none',
+    burrowT: 0,
+    spawnCd: 0,
+    spawnedCount: 0,
   };
 }

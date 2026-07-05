@@ -44,6 +44,19 @@ export function directorSystem(state: GameState, dt: number, events: SimEvent[])
   }
   if (d.opened.length === 0) return;
 
+  // MASSIVE SIGNATURE (§6): the Big One walks out of the first open tear
+  if (plan.bigOne === true && d.bigOneSpawned !== true) {
+    d.bigOneSpawned = true;
+    d.lastBigOneNight = ts.nightIndex;
+    const node = DATA.world.breachNodes.find((n) => n.id === d.opened[0])!;
+    const bo = spawnEnemy(state, 'big_one', node.x, node.z);
+    if (bo) {
+      d.spent += DATA.enemies.big_one.spawnCost;
+      events.push({ type: 'bigOne', x: node.x, z: node.z });
+      events.push({ type: 'log', msg: `[director] N${ts.nightIndex}: BIG ONE at ${node.id}` });
+    }
+  }
+
   // continuous drip: rate normalized so integral over the night ≈ budget
   const rate = (plan.budget / nightLen) * (surgeMult(frac) / avgSurgeMult());
   d.spendCredit += rate * dt;
@@ -55,9 +68,21 @@ export function directorSystem(state: GameState, dt: number, events: SimEvent[])
     const def = DATA.enemies[kind as keyof typeof DATA.enemies];
     if (!def || d.spendCredit < def.spawnCost) break;
     if (state.enemies.filter((e) => !e.dead).length >= DATA.spawn.concurrentCap) break; // defer while capped
-    const nodeId = d.opened[Math.floor(rand(state.rng) * d.opened.length)]!;
-    const node = DATA.world.breachNodes.find((n) => n.id === nodeId)!;
-    const e = spawnEnemy(state, kind, node.x + (rand(state.rng) - 0.5) * 16, node.z + (rand(state.rng) - 0.5) * 16);
+    let sx: number, sz: number;
+    if (kind === 'burrower') {
+      // §8.3: burrowers bypass nodes — soil emergence within the valley
+      const pf = DATA.world.playerFarm;
+      const ang = rand(state.rng) * Math.PI * 2;
+      const rr = 60 + rand(state.rng) * 160;
+      sx = pf.barn.x + Math.sin(ang) * rr;
+      sz = pf.barn.z + Math.cos(ang) * rr;
+    } else {
+      const nodeId = d.opened[Math.floor(rand(state.rng) * d.opened.length)]!;
+      const node = DATA.world.breachNodes.find((n) => n.id === nodeId)!;
+      sx = node.x + (rand(state.rng) - 0.5) * 16;
+      sz = node.z + (rand(state.rng) - 0.5) * 16;
+    }
+    const e = spawnEnemy(state, kind, sx, sz);
     if (!e) break;
     d.spendCredit -= def.spawnCost;
     d.spent += def.spawnCost;
@@ -66,6 +91,7 @@ export function directorSystem(state: GameState, dt: number, events: SimEvent[])
 }
 
 export function onNightStart(state: GameState, events: SimEvent[]): void {
+  state.director.bigOneSpawned = false;
   state.director = { spendCredit: 0, spent: 0, spawned: {}, opened: [] };
   void events;
 }

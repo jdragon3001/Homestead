@@ -14,6 +14,8 @@ export function turretSystem(state: GameState, dt: number, events: SimEvent[]): 
     let bd = Infinity;
     for (const e of state.enemies) {
       if (e.dead || e.fleeing) continue;
+      if (e.flying) continue; // ground turret LoS can't track flyers (§6 — flak post is the counter)
+      if (e.burrow === 'under' || e.burrow === 'tremor') continue;
       const d = Math.hypot(e.pos.x - t.x, e.pos.z - t.z);
       if (d <= def.rangeM && d < bd) { bd = d; target = e; }
     }

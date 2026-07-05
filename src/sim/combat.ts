@@ -36,6 +36,8 @@ function rollHitPart(state: GameState, e: EnemyState, aiming: boolean, legBias: 
   return 'body';
 }
 
+interface PlatedDef { plates?: number; plateHp?: number; plateReduction?: number; headplateCritMult?: number; mouthCritMult?: number; eggSac?: boolean; buriedDamageMult?: number }
+
 export function damageEnemy(state: GameState, e: EnemyState, amount: number, part: 'body' | 'leg' | 'sac', events: SimEvent[], opts: { fromMech?: boolean; byPlayer?: boolean; hitStopMs?: number } = {}): void {
   if (e.dead) return;
   const def = DATA.enemies[e.kind as keyof typeof DATA.enemies];
@@ -62,10 +64,34 @@ export function damageEnemy(state: GameState, e: EnemyState, amount: number, par
     e.sacHp -= amount;
     if (e.sacHp <= 0) {
       e.sacHp = 0;
-      detonateSac(state, e, events);
+      if (e.kind === 'broodmother') events.push({ type: 'sacBurst', id: e.id, x: e.pos.x, z: e.pos.z }); // spawn kill-switch (§6)
+      else detonateSac(state, e, events);
     }
   } else {
-    e.hp -= amount;
+    const pd = def as unknown as PlatedDef;
+    let dmg = amount;
+    if (e.kind === 'big_one' && e.mouthT > 0) {
+      dmg *= pd.mouthCritMult ?? 4; // mouth exposed (§6): no plate protection
+    } else if (e.plateHp.length > 0) {
+      const live = e.plateHp.map((h, i) => [h, i] as const).filter(([h]) => h > 0);
+      if (live.length > 0) {
+        // covered: 70% negated; the hit chips a random plate at full value (§6)
+        const [, idx] = live[Math.floor(rand(state.rng) * live.length)]!;
+        e.plateHp[idx] = Math.max(0, e.plateHp[idx]! - amount);
+        if (e.plateHp[idx] === 0) events.push({ type: 'plateOff', id: e.id, kind: e.kind, plate: idx, x: e.pos.x, z: e.pos.z });
+        dmg *= 1 - (pd.plateReduction ?? 0.7);
+      } else if (e.plateHp[0] === 0) {
+        dmg *= pd.headplateCritMult ?? 1; // headplate off → crit zone (§6)
+      }
+    }
+    e.hp -= dmg;
+  }
+
+  // shrieker wing crash: crawling flyer falls out of the sky (§6)
+  if (e.kind === 'shrieker' && e.crawling && e.flying) {
+    e.flying = false;
+    e.carryId = -1; // drops whatever it grabbed — the save window worked
+    events.push({ type: 'wingCrash', id: e.id, x: e.pos.x, z: e.pos.z });
   }
 
   if (opts.fromMech) {
@@ -200,7 +226,7 @@ function tryFire(state: GameState, slotKey: ArmKey, slot: WeaponSlotState, input
   if (def.melee === true) {
     const perTick = def.dps! / def.fireRate;
     for (const e of state.enemies) {
-      if (e.dead) continue;
+      if (e.dead || e.burrow === 'under' || e.burrow === 'tremor') continue;
       if (e.attached) {
         damageEnemy(state, e, perTick, 'body', events, { fromMech: true, hitStopMs: def.hitStopMs });
         if (rand(state.rng) < (def.shakeChance ?? 0.9)) {
@@ -223,7 +249,7 @@ function tryFire(state: GameState, slotKey: ArmKey, slot: WeaponSlotState, input
     const sin = Math.sin(yaw), cos = Math.cos(yaw);
     let hits = 0;
     for (const e of state.enemies) {
-      if (e.dead) continue;
+      if (e.dead || e.burrow === 'under' || e.burrow === 'tremor') continue;
       const dx = e.pos.x - m.pos.x, dz = e.pos.z - m.pos.z;
       const along = dx * sin + dz * cos;
       if (along < 0 || along > def.rangeM!) continue;
@@ -342,7 +368,7 @@ function fireFlamer(state: GameState, yaw: number, events: SimEvent[]): void {
   const m = state.mech;
   const perTick = def.dps! / def.fireRate!;
   for (const e of state.enemies) {
-    if (e.dead) continue;
+    if (e.dead || e.burrow === 'under' || e.burrow === 'tremor') continue;
     const dx = e.pos.x - m.pos.x, dz = e.pos.z - m.pos.z;
     const d = Math.hypot(dx, dz);
     if (d > def.rangeM!) continue;
@@ -392,7 +418,7 @@ export function combatSystem(state: GameState, input: TickInput, dt: number, eve
   for (const slot of Object.values(m.weapons)) slot.cooldownT = Math.max(0, slot.cooldownT - dt);
   state.pilot.weapon.cooldownT = Math.max(0, state.pilot.weapon.cooldownT - dt);
 
-  const canFight = state.player.mode === 'mech' && !m.destroyed && m.loadout === 'combat' && m.ventT === 0 && m.loadoutSwapT <= 0;
+  const canFight = state.player.mode === 'mech' && !m.destroyed && m.loadout === 'combat' && m.ventT === 0 && m.loadoutSwapT <= 0 && m.staggerT <= 0;
 
   // minigun spin-up: barrels wind while the trigger is held, wind down otherwise
   for (const [key, slot] of Object.entries(m.weapons) as ['L' | 'R' | 'S', WeaponSlotState][]) {
@@ -571,6 +597,7 @@ function projectileSystem(state: GameState, dt: number, events: SimEvent[]): voi
 function hitEnemies(state: GameState, pr: Projectile, events: SimEvent[]): boolean {
   for (const e of state.enemies) {
     if (e.dead) continue;
+    if (e.burrow === 'under' || e.burrow === 'tremor') continue; // untargetable underground (§6)
     const def = DATA.enemies[e.kind as keyof typeof DATA.enemies];
     if (Math.hypot(e.pos.x - pr.x, e.pos.z - pr.z) <= def.radiusM + 0.4) {
       const w = wdef(pr.weapon);
@@ -622,8 +649,11 @@ function impactExplosive(state: GameState, pr: Projectile, events: SimEvent[]): 
       if (e.dead) continue;
       const d = Math.hypot(e.pos.x - pr.x, e.pos.z - pr.z);
       if (d <= def.aoeM!) {
-        const part = rollHitPart(state, e, false, 1.4);
-        damageEnemy(state, e, def.damage!, part, events, { fromMech: true, hitStopMs: def.hitStopMs });
+        // ordnance on the mound deals 50% to buried burrowers (§6)
+        const buried = e.burrow === 'under' || e.burrow === 'tremor';
+        const mult = buried ? (DATA.enemies.burrower.buriedDamageMult ?? 0.5) : 1;
+        const part = buried ? 'body' : rollHitPart(state, e, false, 1.4);
+        damageEnemy(state, e, def.damage! * mult, part, events, { fromMech: true, hitStopMs: buried ? 0 : def.hitStopMs });
       }
     }
     // friendly fire on own mech

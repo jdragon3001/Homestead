@@ -39,19 +39,31 @@ export function rollNightPlan(state: GameState, night: number): NightPlan {
   const count = randInt(state.rng, band.min, band.max);
   const nodes = DATA.world.breachNodes.map((n) => n.id);
   const breaches: BreachPlan[] = [];
+  const stag = (DATA.spawn as { staggeredBreaches?: { fromNight: number; maxOpenFrac: number } }).staggeredBreaches;
   for (let i = 0; i < count; i++) {
     const remaining: Record<string, number> = {};
     for (const id of nodes) if (!breaches.some((b) => b.nodeId === id)) remaining[id] = 1;
-    breaches.push({
-      nodeId: randWeighted(state.rng, remaining),
-      openAtS: Math.round(randRange(state.rng, -t.breachOpenJitterS, t.breachOpenJitterS) * 10) / 10,
-    });
+    // §8.4: from N16, extra breaches may open mid-night instead of at night start
+    const midNight = stag !== undefined && night >= stag.fromNight && i > 0 && randRange(state.rng, 0, 1) < 0.45;
+    const openAtS = midNight
+      ? Math.round(randRange(state.rng, 60, nightLengthS(night) * stag.maxOpenFrac) * 10) / 10
+      : Math.round(randRange(state.rng, -t.breachOpenJitterS, t.breachOpenJitterS) * 10) / 10;
+    breaches.push({ nodeId: randWeighted(state.rng, remaining), openAtS });
+  }
+  const comp = { ...compositionFor(night) };
+  // Big One cadence (§6): N30+, then every 8–12 nights (weighted random, T3+ forecastable)
+  const bo = (DATA.spawn as { bigOne?: { fromNight: number; everyMinNights: number; everyMaxNights: number } }).bigOne;
+  let bigOne = false;
+  if (bo && night >= bo.fromNight) {
+    const last = state.director.lastBigOneNight ?? bo.fromNight - randInt(state.rng, bo.everyMinNights, bo.everyMaxNights);
+    if (night >= last + randInt(state.rng, bo.everyMinNights, bo.everyMaxNights)) bigOne = true;
   }
   return {
     night,
     budget: spawnBudget(night, state.knobs.breachBudgetMult),
     breaches,
-    composition: compositionFor(night),
+    composition: comp,
+    bigOne,
   };
 }
 

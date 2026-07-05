@@ -1,8 +1,12 @@
 {
-  "startingCreditsOptions": [400, 800, 1500],
+  "startingCreditsOptions": [
+    400,
+    800,
+    1500
+  ],
   "defaultStartingCredits": 800,
   "fieldPlotPrice": 300,
-  "maxPlotsM1": 4,
+  "maxPlotsM1": 8,
   "plotSizeM": 30,
   "plantsPerPlotSide": 8,
   "plantHp": 30,
@@ -39,8 +43,15 @@
   "planterPassSPerPlot": 25,
   "combinePassSPerPlot": 40,
   "combineRentalPerDay": 50,
-  "seedPrices": { "quickroot": 40, "dome_wheat": 90, "sugarleaf": 200 },
-  "sensorTierPrices": { "2": 600 },
+  "seedPrices": {
+    "quickroot": 40,
+    "dome_wheat": 90,
+    "sugarleaf": 200,
+    "glasscorn": 120
+  },
+  "sensorTierPrices": {
+    "2": 600
+  },
   "repairToolHpPerS": 15,
   "repairCharges": 5,
   "pilotHp": 100,

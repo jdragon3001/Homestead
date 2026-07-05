@@ -16,11 +16,14 @@ export function spawnEnemy(state: GameState, kind: string, x: number, z: number)
   if (state.enemies.filter((e) => !e.dead).length >= DATA.spawn.concurrentCap) return null;
   const def = DATA.enemies[kind as keyof typeof DATA.enemies];
   if (!def) return null;
+  const anyDef = def as { plates?: number; plateHp?: number; flying?: boolean; sacHp?: number };
   const e = createEnemy(state.nextId++, kind, x, z, {
     hp: def.hp,
     legs: def.legs,
     legHp: def.legHp,
-    ...(kind === 'spitter' ? { sacHp: DATA.enemies.spitter.sacHp } : {}),
+    ...(anyDef.sacHp !== undefined ? { sacHp: anyDef.sacHp } : {}),
+    ...(anyDef.plates !== undefined ? { plates: anyDef.plates, plateHp: anyDef.plateHp } : {}),
+    ...(anyDef.flying === true ? { flying: true } : {}),
   });
   state.enemies.push(e);
   return e;
@@ -82,11 +85,14 @@ function gatherTargets(state: GameState, e: EnemyState): Target[] {
 function chooseGoal(state: GameState, e: EnemyState): void {
   const targets = gatherTargets(state, e);
   const isSpitter = e.kind === 'spitter';
+  const defensesMult = e.kind === 'bruiser' ? 2 : e.kind === 'broodmother' ? 6 : 1; // §8.2
   const hasAggro = e.goal?.type === 'attackMech' && e.reevalT > 0;
   let best: Target | null = null;
   let bestScore = -Infinity;
   for (const t of targets) {
-    const w = categoryWeight(state, t.type, isSpitter, hasAggro && t.type === 'attackMech') * (t.weightMult ?? 1);
+    let w = categoryWeight(state, t.type, isSpitter, hasAggro && t.type === 'attackMech') * (t.weightMult ?? 1);
+    if (t.type === 'defenses') w *= defensesMult;
+    if (e.kind === 'shrieker' && (t.type === 'crops' || t.type === 'defenses' || t.type === 'bunkerDoor')) continue; // flyers hunt flesh (§6)
     const d = Math.hypot(t.x - e.pos.x, t.z - e.pos.z);
     const score = w * 100 - d * 2; // category leads; ~50m of distance ≈ one weight point
     if (score > bestScore) { bestScore = score; best = t; }
@@ -166,11 +172,32 @@ function attackTarget(state: GameState, e: EnemyState, dist: number, events: Sim
     return;
   }
 
-  // skitter melee
-  if (dist > DATA.enemies.skitter.attackRangeM * 1.4) return;
-  const sk = DATA.enemies.skitter;
+  // flying shriekers don't bite — the dive-grab in m3Behavior is their whole attack (§6)
+  if (e.kind === 'shrieker' && e.flying) return;
+
+  // melee (skitter bite / bruiser slam / burrower claw / big-one stomp)
+  const meleeDef = def as typeof DATA.enemies.skitter & { structureDamageMult?: number; stompAoeM?: number };
+  if ((meleeDef.attackRangeM ?? 0) <= 0 || dist > (meleeDef.attackRangeM ?? 1.6) * 1.4) return;
+  if (e.kind === 'burrower' && e.burrow !== 'surfaced') return;
+  const sk = { ...DATA.enemies.skitter, attackDamage: meleeDef.attackDamage, attackRateS: meleeDef.attackRateS, attackDamageVsMechPart: e.kind === 'skitter' ? DATA.enemies.skitter.attackDamageVsMechPart : meleeDef.attackDamage };
   e.attackCd = sk.attackRateS;
   events.push({ type: 'enemyAttack', id: e.id, kind: e.kind });
+  // big one stomp: AoE around the foot (§6)
+  if (e.kind === 'big_one') {
+    const bo = DATA.enemies.big_one;
+    events.push({ type: 'stomp', id: e.id, x: e.pos.x, z: e.pos.z, r: bo.stompAoeM });
+    const m = state.mech;
+    if (!m.destroyed && Math.hypot(m.pos.x - e.pos.x, m.pos.z - e.pos.z) <= bo.stompAoeM + 2) {
+      const parts = Object.keys(m.parts) as MechPartId[];
+      damageMechPart(state, parts[Math.floor(rand(state.rng) * parts.length)]!, bo.attackDamage, events);
+    }
+    for (const a of state.allies) {
+      if (!a.mech.destroyed && Math.hypot(a.mech.pos.x - e.pos.x, a.mech.pos.z - e.pos.z) <= bo.stompAoeM + 2) {
+        damageAllyPart(state, a, bo.attackDamage, events);
+      }
+    }
+    return;
+  }
   switch (g.type) {
     case 'attackMech': {
       if (g.targetId >= 1000) {
@@ -214,7 +241,7 @@ function attackTarget(state: GameState, e: EnemyState, dist: number, events: Sim
     case 'defenses': {
       const t = state.turrets.find((t) => t.id === g.targetId);
       if (t && !t.destroyed) {
-        t.hp -= sk.attackDamage;
+        t.hp -= sk.attackDamage * (meleeDef.structureDamageMult ?? 1); // bruisers smash turrets ×3 (§6)
         events.push({ type: 'turretHit', id: t.id });
         if (t.hp <= 0) {
           t.destroyed = true;
@@ -247,6 +274,227 @@ function attackTarget(state: GameState, e: EnemyState, dist: number, events: Sim
   }
 }
 
+/** M3 per-kind behaviors (§6). Returns true when the behavior owns this tick. */
+function m3Behavior(state: GameState, e: EnemyState, defIn: (typeof DATA.enemies)[keyof typeof DATA.enemies], dt: number, events: SimEvent[]): boolean {
+  const def = defIn as EnemyDefAny;
+  // --- charge (bruiser + big one)
+  if (e.chargeT > 0 && e.chargeDir) {
+    e.chargeT -= dt;
+    e.pos.x += e.chargeDir.x * (def.chargeSpeed ?? 8) * dt;
+    e.pos.z += e.chargeDir.z * (def.chargeSpeed ?? 8) * dt;
+    clampToDome(e.pos);
+    e.yaw = Math.atan2(e.chargeDir.x, e.chargeDir.z);
+    // contact resolution
+    const hitR = def.radiusM + 2.2;
+    const m = state.mech;
+    if (!m.destroyed && Math.hypot(m.pos.x - e.pos.x, m.pos.z - e.pos.z) < hitR) {
+      endCharge(state, e, def, events);
+      if (e.kind === 'big_one' && !m.braced) {
+        // grab-and-throw (§6): braced mechs hold the line (§5.6)
+        const bo = DATA.enemies.big_one;
+        const a = rand(state.rng) * Math.PI * 2;
+        m.pos.x += Math.sin(a) * bo.grabThrowTossM;
+        m.pos.z += Math.cos(a) * bo.grabThrowTossM;
+        clampToDome(m.pos);
+        damageMechPart(state, 'cab', bo.grabThrowDamage, events);
+        events.push({ type: 'grabThrow', x: m.pos.x, z: m.pos.z });
+      } else if (e.kind === 'big_one' && m.braced) {
+        events.push({ type: 'braceHeld', x: m.pos.x, z: m.pos.z });
+      } else {
+        const parts = Object.keys(m.parts) as MechPartId[];
+        damageMechPart(state, parts[Math.floor(rand(state.rng) * parts.length)]!, def.chargeSlamDamage ?? 250, events);
+        if (!m.braced) {
+          m.staggerT = def.staggerS ?? 0.8;
+          events.push({ type: 'stagger', ms: (def.staggerS ?? 0.8) * 1000 });
+        }
+      }
+      return true;
+    }
+    for (const a of state.allies) {
+      if (!a.mech.destroyed && Math.hypot(a.mech.pos.x - e.pos.x, a.mech.pos.z - e.pos.z) < hitR) {
+        endCharge(state, e, def, events);
+        damageAllyPart(state, a, def.chargeSlamDamage ?? def.grabThrowDamage ?? 250, events);
+        return true;
+      }
+    }
+    if (e.chargeT <= 0) endCharge(state, e, def, events);
+    return true;
+  }
+
+  // start a charge?
+  if ((e.kind === 'bruiser' || e.kind === 'big_one') && e.chargeCd <= 0 && !e.crawling) {
+    if (e.kind === 'big_one' && e.legHp.some((h) => h <= 0)) {
+      // no charge on a wrecked leg (§6)
+    } else {
+      const pos = goalPos(state, e);
+      if (pos && (e.goal?.type === 'attackMech' || e.goal?.type === 'defenses' || e.goal?.type === 'bunkerDoor')) {
+        const d = Math.hypot(pos.x - e.pos.x, pos.z - e.pos.z);
+        if (d > (def.chargeRangeMinM ?? 9) && d < (def.chargeRangeMaxM ?? 34)) {
+          e.chargeT = d / (def.chargeSpeed ?? 8) + 0.4;
+          e.chargeCd = def.chargeCdS ?? 8;
+          e.chargeDir = { x: (pos.x - e.pos.x) / d, z: (pos.z - e.pos.z) / d };
+          events.push({ type: 'chargeStart', id: e.id, kind: e.kind });
+          return true;
+        }
+      }
+    }
+  }
+
+  // big one: periodic roar (mouth exposed, minor scream)
+  if (e.kind === 'big_one' && e.roarCd <= 0) {
+    e.roarCd = DATA.enemies.big_one.roarCdS;
+    e.mouthT = DATA.enemies.big_one.mouthExposedS;
+    events.push({ type: 'roar', id: e.id, x: e.pos.x, z: e.pos.z });
+  }
+
+  // --- burrower state machine
+  if (e.kind === 'burrower') {
+    const bu = DATA.enemies.burrower;
+    if (e.burrow === 'under') {
+      const pos = goalPos(state, e);
+      if (!pos) return true;
+      const dx = pos.x - e.pos.x, dz = pos.z - e.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 6) {
+        e.pos.x += (dx / d) * bu.undergroundSpeed * dt;
+        e.pos.z += (dz / d) * bu.undergroundSpeed * dt;
+        clampToDome(e.pos);
+      } else {
+        e.burrow = 'tremor';
+        e.burrowT = bu.tremorS;
+        events.push({ type: 'tremor', id: e.id, x: e.pos.x, z: e.pos.z });
+      }
+      return true;
+    }
+    if (e.burrow === 'tremor') {
+      e.burrowT -= dt;
+      if (e.burrowT <= 0) {
+        e.burrow = 'surfaced';
+        e.burrowT = 0;
+        events.push({ type: 'emerge', id: e.id, x: e.pos.x, z: e.pos.z });
+        // emergence knockback (§6)
+        const m = state.mech;
+        if (!m.destroyed && Math.hypot(m.pos.x - e.pos.x, m.pos.z - e.pos.z) < bu.emergeKnockbackM + def.radiusM) {
+          const a = Math.atan2(m.pos.x - e.pos.x, m.pos.z - e.pos.z);
+          m.pos.x += Math.sin(a) * 3;
+          m.pos.z += Math.cos(a) * 3;
+          clampToDome(m.pos);
+        }
+      }
+      return true; // untargetable + immobile during the telegraph
+    }
+    // surfaced: normal behavior below, but track re-burrow timer
+    e.burrowT += dt;
+    const pos = goalPos(state, e);
+    const far = pos ? Math.hypot(pos.x - e.pos.x, pos.z - e.pos.z) > 24 : false;
+    if (e.burrowT > bu.surfacedMinS && far && !e.crawling) {
+      e.burrow = 'under';
+      e.burrowT = 0;
+      events.push({ type: 'reburrow', id: e.id, x: e.pos.x, z: e.pos.z });
+      return true;
+    }
+  }
+
+  // --- shrieker: scream + dive-grab
+  if (e.kind === 'shrieker' && e.flying) {
+    const sh = DATA.enemies.shrieker;
+    if (e.screamCd <= 0) {
+      e.screamCd = sh.screamCdS;
+      for (const other of state.enemies) {
+        if (other.dead || other.id === e.id) continue;
+        if (Math.hypot(other.pos.x - e.pos.x, other.pos.z - e.pos.z) <= sh.screamRadiusM) other.buffT = sh.screamS;
+      }
+      events.push({ type: 'scream', id: e.id, x: e.pos.x, z: e.pos.z });
+    }
+    // carrying a victim: 3s window to shoot the shrieker down (§6)
+    if (e.carryId !== -1) {
+      e.carryT -= dt;
+      e.pos.x += Math.sin(e.yaw) * 6 * dt;
+      e.pos.z += Math.cos(e.yaw) * 6 * dt;
+      if (e.carryT <= 0) {
+        killCarried(state, e, events);
+        e.carryId = -1;
+      }
+      return true;
+    }
+    // dive-grab: cattle or outdoor people only (§6)
+    const g = e.goal;
+    if (g && (g.type === 'cattle' || g.type === 'peopleOutside')) {
+      const pos = goalPos(state, e);
+      if (pos) {
+        const d = Math.hypot(pos.x - e.pos.x, pos.z - e.pos.z);
+        if (d < 2.2 && e.attackCd <= 0) {
+          e.carryId = g.targetId;
+          e.carryT = sh.grabWindowS;
+          e.attackCd = sh.attackRateS;
+          events.push({ type: 'grabbed', id: e.id, targetId: g.targetId });
+          return true;
+        }
+      }
+    }
+  }
+
+  // --- broodmother: squat at the densest defended spot and pump out skitters
+  if (e.kind === 'broodmother') {
+    const bm = DATA.enemies.broodmother;
+    e.spawnCd -= dt;
+    if (e.sacHp > 0 && e.spawnCd <= 0) {
+      const mine = state.enemies.filter((x) => !x.dead && x.kind === 'skitter' && x.spawnedCount === e.id).length;
+      if (mine < bm.spawnMaxAlive) {
+        e.spawnCd = bm.spawnEveryS;
+        const a = rand(state.rng) * Math.PI * 2;
+        const kid = spawnEnemy(state, 'skitter', e.pos.x + Math.sin(a) * 3, e.pos.z + Math.cos(a) * 3);
+        if (kid) {
+          kid.spawnedCount = e.id; // brood tag (§6 max-alive bookkeeping)
+          events.push({ type: 'broodSpawn', id: e.id });
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
+function endCharge(state: GameState, e: EnemyState, def: EnemyDefAny, events: SimEvent[]): void {
+  e.chargeT = 0;
+  e.chargeDir = null;
+  if (e.kind === 'big_one') {
+    e.mouthT = DATA.enemies.big_one.mouthExposedS; // mouth exposed after any charge (§6)
+    events.push({ type: 'mouthExposed', id: e.id });
+  }
+  void state;
+  void def;
+}
+
+function killCarried(state: GameState, e: EnemyState, events: SimEvent[]): void {
+  const g = e.goal;
+  if (!g) return;
+  if (g.type === 'cattle') {
+    const c = state.cattle.find((c) => c.id === e.carryId);
+    if (c && !c.dead) {
+      c.dead = true;
+      c.corpseT = 0; // carried off — no corpse to feed on
+      events.push({ type: 'cattleKilled', id: c.id, carried: true });
+    }
+  } else if (g.type === 'peopleOutside') {
+    if (e.carryId === -3) {
+      damagePilot(state, 999, events);
+    } else {
+      const n = state.npcs.find((n) => n.id === e.carryId);
+      if (n && n.alive) {
+        n.alive = false;
+        state.stats.peopleLost.push(n.name);
+        events.push({ type: 'npcKilled', name: n.name, carried: true });
+      }
+    }
+  }
+}
+
+type EnemyDefAny = (typeof DATA.enemies)['skitter'] & Partial<{
+  chargeSpeed: number; chargeRangeMinM: number; chargeRangeMaxM: number; chargeCdS: number;
+  chargeSlamDamage: number; staggerS: number; grabThrowDamage: number; structureDamageMult: number;
+}>;
+
 export function enemySystem(state: GameState, dt: number, events: SimEvent[]): void {
   const keep: EnemyState[] = [];
   for (const e of state.enemies) {
@@ -260,8 +508,15 @@ export function enemySystem(state: GameState, dt: number, events: SimEvent[]): v
     if (e.fleeing) continue; // dawn cleanup drives fleeing movement
     const def = DATA.enemies[e.kind as keyof typeof DATA.enemies];
     e.attackCd = Math.max(0, e.attackCd - dt);
+    e.chargeCd = Math.max(0, e.chargeCd - dt);
+    e.mouthT = Math.max(0, e.mouthT - dt);
+    e.roarCd = Math.max(0, e.roarCd - dt);
+    e.buffT = Math.max(0, e.buffT - dt);
+    e.screamCd = Math.max(0, e.screamCd - dt);
     e.reevalT -= dt;
     if (e.reevalT <= 0 || e.goal === null) chooseGoal(state, e);
+
+    if (m3Behavior(state, e, def, dt, events)) continue; // charge/burrow/carry own the tick
 
     // gnaw-attach behavior (skitter)
     if (e.attached) {
@@ -297,6 +552,12 @@ export function enemySystem(state: GameState, dt: number, events: SimEvent[]): v
 
     let speed = e.crawling ? def.crawlSpeed : def.speed;
     if (e.kind === 'skitter' && !e.crawling && dist < DATA.enemies.skitter.lungeRangeM && dist > stopAt) speed *= 1.6; // lunge burst
+    if (e.buffT > 0) speed *= DATA.enemies.shrieker.screamSpeedMult; // scream buff (§6)
+    if (e.kind === 'big_one') {
+      const bo = DATA.enemies.big_one;
+      const legsGone = e.legHp.filter((h) => h <= 0).length;
+      if (legsGone >= 1) speed *= bo.legLossSpeedMult; // one leg → half speed, no charge
+    }
 
     if (dist > stopAt + 0.3) {
       e.pos.x += (dx / dist) * speed * dt;

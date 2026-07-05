@@ -27,8 +27,13 @@ describe('spawn director (§8.3)', () => {
       const b = band(n);
       expect(plan.breaches.length).toBeGreaterThanOrEqual(b.min);
       expect(plan.breaches.length).toBeLessThanOrEqual(b.max);
+      // first breach always opens at night start ±jitter; extras may stagger mid-night from N16 (§8.4)
+      expect(Math.abs(plan.breaches[0]!.openAtS)).toBeLessThanOrEqual(DATA.time.breachOpenJitterS);
+      const stag = DATA.spawn.staggeredBreaches;
       for (const br of plan.breaches) {
-        expect(Math.abs(br.openAtS)).toBeLessThanOrEqual(DATA.time.breachOpenJitterS);
+        const cap = n >= stag.fromNight ? nightLengthS(n) * stag.maxOpenFrac : DATA.time.breachOpenJitterS;
+        expect(br.openAtS).toBeLessThanOrEqual(cap + 0.01);
+        expect(br.openAtS).toBeGreaterThanOrEqual(-DATA.time.breachOpenJitterS);
       }
       // composition matches the night band (spitters only from N4)
       if (n < DATA.enemies.spitter.firstNight) expect(plan.composition['spitter']).toBeUndefined();
