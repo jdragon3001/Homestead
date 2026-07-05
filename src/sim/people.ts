@@ -6,6 +6,7 @@ import { rand, randInt } from '../core/rng';
 import type { GameState } from './state';
 import { weaponSlot } from './state';
 import type { SimEvent } from './events';
+import { resolveStatics } from './world';
 
 const W = DATA.world;
 const S = stringsJson.radio;
@@ -76,6 +77,7 @@ export function peopleSystem(state: GameState, dt: number, events: SimEvent[]): 
       } else {
         npc.pos.x += (dx / d) * speed * dt;
         npc.pos.z += (dz / d) * speed * dt;
+        resolveStatics(npc.pos, 0.4);
       }
     } else if (state.time.phase === 'day') {
       // chores: drift between farmhouse, paddock, fields

@@ -192,3 +192,16 @@ save→resume error-free · autotest all 6 scenarios PASS.
    Keep gibs Rapier-side; don't move physics into the sim.
 7. Get 5 humans through 3 runs each and settle criterion 1 with the knob list in
    PLAYTEST_NOTES §Top-10.
+
+### 2026-07-04 19:05 — Post-delivery playability fixes (user feedback)
+- FIXED strafe inversion: right vector is forward×up = (−cos yaw, sin yaw); mech, pilot,
+  and camera shoulder offset all used the left vector. Locked with direction-asserting
+  tests (52/52 now).
+- ADDED static collision: building AABBs (barn/farmhouse/silo ×4 farms + water tower)
+  from data/world.json, cheapest-axis push-out for mech, pilot, enemies, NPCs. Verified
+  live: mech stops at barn wall at exactly wall+radius (x −29.3 vs −31.5 wall, r 2.2).
+- FIXED context menu unreachable: opening B now exits pointer lock so buttons are
+  clickable; barn radius 22→30 m (spawn point was 26 m out — "the barn is empty" report);
+  spawn moved to 20 m from barn anchor.
+- ADDED discoverability: proximity prompt ("[B] BARN — repair · reload · loadout" etc.),
+  45 s controls hint card top-left.

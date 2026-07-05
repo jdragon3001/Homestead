@@ -296,9 +296,9 @@ export function createRun(seed: string, knobs: Knobs, rng: RngState, startCredit
     alarm: false,
     gameOver: false,
     player: { mode: 'mech', dismountHoldS: 0, mounting: false },
-    mech: createMech({ x: barn.x + 22, z: barn.z + 14 }),
+    mech: createMech({ x: barn.x + 16, z: barn.z + 12 }),
     pilot: {
-      pos: { x: barn.x + 22, z: barn.z + 14 },
+      pos: { x: barn.x + 16, z: barn.z + 12 },
       yaw: 0,
       hp: DATA.economy.pilotHp,
       weapon: weaponSlot('pilot_shotgun'),

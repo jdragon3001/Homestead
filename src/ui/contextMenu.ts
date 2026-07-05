@@ -25,7 +25,10 @@ export class ContextMenu {
   toggle(): void {
     this.visible = !this.visible;
     this.panel.style.display = this.visible ? 'block' : 'none';
-    if (this.visible) this.rebuild();
+    if (this.visible) {
+      document.exitPointerLock(); // free the cursor so buttons are clickable
+      this.rebuild();
+    }
   }
 
   hide(): void {
@@ -70,7 +73,7 @@ export class ContextMenu {
     this.head(`${s.credits} cr · food ${s.meatFood} meat${s.weakenedStacks > 0 ? ` · WEAKENED ×${s.weakenedStacks}` : ''}`);
 
     // --- barn
-    if (near(W.playerFarm.barn.x, W.playerFarm.barn.z, 22)) {
+    if (near(W.playerFarm.barn.x, W.playerFarm.barn.z, 30)) {
       this.head('BARN');
       let missing = 0;
       for (const p of Object.values(s.mech.parts)) missing += p.max - p.hp;

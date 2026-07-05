@@ -29,7 +29,7 @@ export class CameraRig {
     const boom = aiming ? C.boomAimM : mech ? C.boomMechM : C.boomFootM;
     const side = (this.shoulderRight ? 1 : -1) * (mech ? 1.6 : 0.55);
 
-    const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw)).multiplyScalar(side);
+    const right = new THREE.Vector3(-Math.cos(this.yaw), 0, Math.sin(this.yaw)).multiplyScalar(side); // fwd×up
     // pivot sits beside the shoulder so the hull stays out of screen center
     const head = new THREE.Vector3(target.x, headY + (mech ? 1.2 : 0.2), target.z).add(right);
     const back = new THREE.Vector3(

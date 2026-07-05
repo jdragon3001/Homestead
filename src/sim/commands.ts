@@ -10,7 +10,7 @@ const W = DATA.world;
 
 function nearBarn(state: GameState): boolean {
   const p = state.player.mode === 'mech' ? state.mech.pos : state.pilot.pos;
-  return Math.hypot(p.x - W.playerFarm.barn.x, p.z - W.playerFarm.barn.z) < 22;
+  return Math.hypot(p.x - W.playerFarm.barn.x, p.z - W.playerFarm.barn.z) < 30;
 }
 
 function nearDepot(state: GameState): boolean {

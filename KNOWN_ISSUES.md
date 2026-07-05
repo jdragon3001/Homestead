@@ -5,8 +5,8 @@ Simplifications shipped consciously (tagged //SIMPLIFIED where relevant) + open 
 ## Simplifications vs PRD (logged in DECISIONS.md)
 
 - **Sim physics is pure TS; Rapier is cosmetic-only** (gibs/debris). D-001: determinism +
-  save/hash criteria outweigh in-sim rigid bodies for M1. Enemy/mech collision is circle
-  overlap; mechs pass through buildings (no navmesh — flat open valley makes it playable).
+  save/hash criteria outweigh in-sim rigid bodies for M1. Entity collision = circle
+  overlap + AABB push-out against building footprints (data/world.json farmBuildings).
 - **No navmesh/flow fields** (§1.3): straight-line steering everywhere. Fine on open
   farmland; revisit when structures matter for pathing (M2).
 - **Aim is 2D (yaw) for hit tests**; pitch affects grenade arcs and camera only.
@@ -22,8 +22,6 @@ Simplifications shipped consciously (tagged //SIMPLIFIED where relevant) + open 
 
 ## Rough edges
 
-- Mech/pilot can walk through buildings (no static colliders in sim — camera collides,
-  bodies don't).
 - No pause menu; day allows pause per PRD but M1 has no pause UI (close the tab — saves
   are dawn/dusk only).
 - Night HUD minimap shows planned nodes at T1 even before dusk telegraph VFX ramp

@@ -53,6 +53,39 @@ describe('Workhorse locomotion + heat + dismount', () => {
     expect(s.player.mode).toBe('mech');
   });
 
+  it('strafe D moves screen-right (right = forward × up)', () => {
+    const s = newRun('mech-strafe');
+    // facing -Z (yaw π): screen-right is +X
+    const x0 = s.mech.pos.x;
+    for (let t = 0; t < 60; t++) {
+      const i = emptyInput();
+      i.moveX = 1;
+      i.yaw = Math.PI;
+      simulate(s, i);
+    }
+    expect(s.mech.pos.x - x0).toBeCloseTo(DATA.mechs.workhorse.walkSpeed, 1);
+    // facing +Z (yaw 0): screen-right is -X
+    const s2 = newRun('mech-strafe-2');
+    const x1 = s2.mech.pos.x;
+    for (let t = 0; t < 60; t++) {
+      const i = emptyInput();
+      i.moveX = 1;
+      simulate(s2, i);
+    }
+    expect(s2.mech.pos.x - x1).toBeCloseTo(-DATA.mechs.workhorse.walkSpeed, 1);
+  });
+
+  it('buildings are solid: mech cannot pass through the barn', () => {
+    const s = newRun('mech-collide');
+    s.mech.pos = { x: -10, z: 330 }; // east of the player barn (box x −48.5..−31.5)
+    for (let t = 0; t < 60 * 5; t++) {
+      const i = emptyInput();
+      i.moveX = 1; // yaw 0 → world −X, straight at the wall
+      simulate(s, i);
+    }
+    expect(s.mech.pos.x).toBeGreaterThan(-31.5); // stopped at wall + radius
+  });
+
   it('road gives +15% speed', () => {
     const s = newRun('mech-road');
     s.mech.pos = { x: 0, z: 100 }; // on the depot→player-farm road (x=0 line)

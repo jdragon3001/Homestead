@@ -21,6 +21,8 @@ export class Hud {
   private dollCells = new Map<MechPartId, HTMLDivElement>();
   private radio: HTMLDivElement;
   private radioT = 0;
+  private prompt: HTMLDivElement;
+  private hint: HTMLDivElement;
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -51,8 +53,14 @@ export class Hud {
     }
     this.radio = document.createElement('div');
     this.radio.style.cssText = 'position:absolute;top:52px;left:50%;transform:translateX(-50%);font-size:13px;color:#a8d8b8;background:rgba(10,14,18,.65);padding:4px 12px;border-radius:3px;display:none;font-style:italic;';
-    this.root.append(this.clock, this.heat, this.msg, this.reticle, this.ammo, this.doll, this.radio);
+    this.prompt = document.createElement('div');
+    this.prompt.style.cssText = 'position:absolute;bottom:80px;left:50%;transform:translateX(-50%);font-size:13px;color:#e8d8a0;background:rgba(10,14,18,.7);padding:4px 14px;border-radius:4px;display:none;letter-spacing:1px;';
+    this.hint = document.createElement('div');
+    this.hint.style.cssText = 'position:absolute;top:34px;left:24px;font-size:11px;color:#98a888;background:rgba(10,14,18,.55);padding:6px 10px;border-radius:4px;line-height:1.7;';
+    this.hint.innerHTML = 'WASD move · Shift overdrive · mouse aim (click to lock)<br>LMB/RMB/E fire · R reload · G hold: mount/dismount<br><b>B</b> actions (barn/fields/freighter) · V V alarm · O settings';
+    this.root.append(this.clock, this.heat, this.msg, this.reticle, this.ammo, this.doll, this.radio, this.prompt, this.hint);
     parent.appendChild(this.root);
+    setTimeout(() => { this.hint.style.display = 'none'; }, 45_000);
   }
 
   radioSay(text: string, seconds = 5): void {
@@ -111,6 +119,22 @@ export class Hud {
             : 'rgba(30,60,30,.7)';
       cell.style.borderColor = corroded ? '#4cff3c' : '#444';
       cell.textContent = p.hp <= 0 ? `✕ ${PART_LABELS.find(([id]) => id === part)![1]}` : PART_LABELS.find(([id]) => id === part)![1];
+    }
+
+    // proximity prompt: what B would open here
+    const pos = inMech ? s.mech.pos : s.pilot.pos;
+    const near = (x: number, z: number, r: number) => Math.hypot(pos.x - x, pos.z - z) < r;
+    const W = DATA.world;
+    let prompt: string | null = null;
+    if (near(W.playerFarm.barn.x, W.playerFarm.barn.z, 30)) prompt = '[B] BARN — repair · reload · loadout';
+    else if (s.freighterPresent && near(W.depot.x, W.depot.z, 30)) prompt = '[B] FREIGHTER — sell · order';
+    else if (s.plots.some((p) => near(p.x + 15, p.z + 15, 32))) prompt = '[B] FIELD — plant · harvest';
+    else if (near(W.playerFarm.paddock.x, W.playerFarm.paddock.z, 30)) prompt = '[B] PADDOCK — cattle';
+    if (prompt) {
+      this.prompt.textContent = prompt;
+      this.prompt.style.display = 'block';
+    } else {
+      this.prompt.style.display = 'none';
     }
 
     if (this.msgT > 0) {

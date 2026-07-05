@@ -6,7 +6,7 @@ import type { GameState, EnemyState, MechPartId } from './state';
 import { createEnemy } from './state';
 import type { SimEvent } from './events';
 import { damageEnemy, damageMechPart, damagePilot } from './combat';
-import { clampToDome } from './world';
+import { clampToDome, resolveStatics } from './world';
 
 const W = DATA.world;
 const GW = W.goalWeights;
@@ -287,6 +287,7 @@ export function enemySystem(state: GameState, dt: number, events: SimEvent[]): v
       e.pos.x += (dx / dist) * speed * dt;
       e.pos.z += (dz / dist) * speed * dt;
       clampToDome(e.pos);
+      resolveStatics(e.pos, def.radiusM);
     } else if (e.kind === 'spitter' && e.goal!.type !== 'crops' && dist < DATA.enemies.spitter.preferredRangeMinM - 6 && !e.crawling) {
       e.pos.x -= (dx / dist) * speed * 0.7 * dt;
       e.pos.z -= (dz / dist) * speed * 0.7 * dt;

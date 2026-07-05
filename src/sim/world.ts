@@ -28,6 +28,43 @@ export function roads(): Seg[] {
   return roadSegs;
 }
 
+// Static building colliders (AABBs) from data — same footprints the render blockout uses.
+interface Box { minX: number; maxX: number; minZ: number; maxZ: number }
+const staticBoxes: Box[] = (() => {
+  const boxes: Box[] = [];
+  for (const f of Object.values(W.farms)) {
+    for (const b of W.farmBuildings) {
+      boxes.push({
+        minX: f.x + b.dx - b.w / 2, maxX: f.x + b.dx + b.w / 2,
+        minZ: f.z + b.dz - b.d / 2, maxZ: f.z + b.dz + b.d / 2,
+      });
+    }
+  }
+  for (const b of W.depotColliders) {
+    boxes.push({
+      minX: W.depot.x + b.dx - b.w / 2, maxX: W.depot.x + b.dx + b.w / 2,
+      minZ: W.depot.z + b.dz - b.d / 2, maxZ: W.depot.z + b.dz + b.d / 2,
+    });
+  }
+  return boxes;
+})();
+
+/** Push a circle out of building AABBs (cheapest-axis resolution). */
+export function resolveStatics(p: Vec2, radius: number): void {
+  for (const b of staticBoxes) {
+    if (p.x <= b.minX - radius || p.x >= b.maxX + radius || p.z <= b.minZ - radius || p.z >= b.maxZ + radius) continue;
+    const pushLeft = p.x - (b.minX - radius);
+    const pushRight = (b.maxX + radius) - p.x;
+    const pushUp = p.z - (b.minZ - radius);
+    const pushDown = (b.maxZ + radius) - p.z;
+    const min = Math.min(pushLeft, pushRight, pushUp, pushDown);
+    if (min === pushLeft) p.x = b.minX - radius;
+    else if (min === pushRight) p.x = b.maxX + radius;
+    else if (min === pushUp) p.z = b.minZ - radius;
+    else p.z = b.maxZ + radius;
+  }
+}
+
 /** Clamp position inside the dome. */
 export function clampToDome(p: Vec2): void {
   const r = Math.hypot(p.x, p.z);

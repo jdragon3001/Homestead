@@ -3,7 +3,7 @@ import { DATA } from '../core/data';
 import type { GameState, MechPartId } from './state';
 import type { TickInput } from './input';
 import type { SimEvent } from './events';
-import { clampToDome, isOnRoad } from './world';
+import { clampToDome, isOnRoad, resolveStatics } from './world';
 import { reloadAll } from './commands';
 
 export function partDestroyed(s: GameState, id: MechPartId): boolean {
@@ -80,11 +80,12 @@ export function mechSystem(s: GameState, input: TickInput, dt: number, events: S
       if (isOnRoad(m.pos.x, m.pos.z)) speed *= def.roadSpeedMult;
       const nx = input.moveX / Math.max(1, mag);
       const nz = input.moveZ / Math.max(1, mag);
-      // rotate move vector by camera yaw
+      // camera basis: forward=(sin,cos), right=forward×up=(-cos,sin)
       const cos = Math.cos(input.yaw), sin = Math.sin(input.yaw);
-      m.pos.x += (nx * cos + nz * sin) * speed * dt;
-      m.pos.z += (nz * cos - nx * sin) * speed * dt;
+      m.pos.x += (nz * sin - nx * cos) * speed * dt;
+      m.pos.z += (nz * cos + nx * sin) * speed * dt;
       clampToDome(m.pos);
+      resolveStatics(m.pos, def.radiusM);
     }
     s.pilot.pos.x = m.pos.x;
     s.pilot.pos.z = m.pos.z;
@@ -119,9 +120,10 @@ function footSystem(s: GameState, input: TickInput, dt: number, events: SimEvent
     const nx = input.moveX / Math.max(1, mag);
     const nz = input.moveZ / Math.max(1, mag);
     const cos = Math.cos(input.yaw), sin = Math.sin(input.yaw);
-    p.pos.x += (nx * cos + nz * sin) * speed * dt;
-    p.pos.z += (nz * cos - nx * sin) * speed * dt;
+    p.pos.x += (nz * sin - nx * cos) * speed * dt;
+    p.pos.z += (nz * cos + nx * sin) * speed * dt;
     clampToDome(p.pos);
+    resolveStatics(p.pos, 0.5);
   }
   // mount: interact near own mech (spouse cannot pilot in M1 — §16.1 takeover is on-foot only)
   if (input.interact && !s.mech.destroyed && s.controlling === 'pilot') {
