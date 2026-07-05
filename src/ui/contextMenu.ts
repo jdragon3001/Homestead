@@ -4,7 +4,7 @@ import { DATA } from '../core/data';
 import type { GameState } from '../sim/state';
 import type { InputManager } from './input';
 import { catalog } from '../sim/economy';
-import { chassisTree } from '../sim/meta';
+import { chassisTree, itemUnlocked } from '../sim/meta';
 
 const eco = DATA.economy;
 const W = DATA.world;
@@ -172,6 +172,7 @@ export class ContextMenu {
     this.head('BUILD');
     const night = s.time.phase === 'night';
     for (const kind of ['haybale_nest', 'water_tank_autocannon', 'flak_post', 'tesla_fence'] as const) {
+      if (!itemUnlocked(s, kind)) continue; // ARSENAL-gated (§12.2) — hidden until the meta node
       const td = DATA.turrets[kind] as { name: string; price: number };
       const tPrice = Math.round(td.price * (night ? eco.turretNightPriceMult : 1));
       this.btn(`${td.name} here (${tPrice} cr${night ? ', 20s drop' : ''})`, s.credits >= tPrice ? () => q({ c: 'placeTurret', kind, x: pos.x + Math.sin(pos.x) * 2 + 6, z: pos.z }) : null);

@@ -1,4 +1,4 @@
-# KNOWN_ISSUES — M1
+# KNOWN_ISSUES
 
 Simplifications shipped consciously (tagged //SIMPLIFIED where relevant) + open rough edges.
 
@@ -32,3 +32,28 @@ Simplifications shipped consciously (tagged //SIMPLIFIED where relevant) + open 
   to stub in M1's bunker suite yet).
 - `?autotest=fullrun` variance: bot deaths cluster (N22–25); more seed spread would need
   more runs (slow in CI).
+
+## M2–M4 build (G4–G11) — resolved / still open
+
+Resolved since M1:
+- Gnaw shake-off now also via Ripper Saw hits and ally fire (M2 weapons + G5 allies).
+- Terrain has a render heightfield (analytic, sines + ridge); sim stays planar 2D —
+  heights are cosmetic, all gameplay distances are ground-plane. // ponytail: 2.5D forever
+  unless a design need appears.
+- Skitter "melee or ally fire" per PRD both exist.
+
+Open, shipped consciously:
+- **Kid takeover is suite-only with a 1-HP stand-in body** parked at the hatch; if
+  vermin reach the hatch interior the chain advances. Matches §11.3 intent (kid can't
+  fight) without an interior scene.
+- **Bunker siege has no walkable interior**: door falls → occupants die on the §8.2
+  clock. Last-stand-inside is representable but unbuilt (out of §18 scope for now).
+- **Ally minitrees** approximated by weekly stipend weapon tiers (D-009).
+- **Shrieker carry is abstract** (no carried-body render; victim dies after the 3 s
+  window unless the flyer drops).
+- **Chrome throttles unfocused windows to 30 Hz rAF** — not a perf bug; 60 fps focused
+  with 300 live vermin (D-016).
+- **TTS radio voice** is the platform SpeechSynthesis voice (PRD placeholder tier);
+  toggleable in settings.
+- **Big One forecast** shows MASSIVE SIGNATURE at T3+, but its breach node isn't marked
+  separately from normal nodes.

@@ -205,3 +205,25 @@ save→resume error-free · autotest all 6 scenarios PASS.
   spawn moved to 20 m from barn anchor.
 - ADDED discoverability: proximity prompt ("[B] BARN — repair · reload · loadout" etc.),
   45 s controls hint card top-left.
+
+## G4–G11 — full single-player build (this session)
+
+- G4 M2: 4 chassis (§4) + 9 new weapons incl. minigun spin-up, saw (gnaw counter),
+  missile lock-on + homing, mortar ballistic solve, railgun pierce; back slot (F);
+  brace anchors (§5.6); chassis purchase/rebuild.
+- G5 Allies (§10): 3 neighbor pilots w/ doctrine AI + personality axes, Tab command
+  wheel, 2/3/4 hot-swap, stipend tiers, death chain (shelter/plots/claimable mech).
+- G6 M3 bestiary (§6): Bruiser, Shrieker, Burrower, Broodmother, Big One (full part
+  systems: plates/wings/tremor/egg-sac/mouth); staggered mid-night breaches (§8.4);
+  Glasscorn + 8 plots.
+- G7 M3 defense (§9): silo cannon w/ friendly fire, repair + kid drones, Water-tank/
+  Flak/Tesla turrets, T3/T4 preroll-honest forecasts, bunker RTS suite @0.2×, full
+  §11.3 takeover chain (spouse → kid → neighbors).
+- G8 Meta (§12): 38-node global tree, per-profile XP banks (3 slots), ARSENAL catalog
+  gating, 10-node chassis minitrees, aggression knob, day pause.
+- G9 Audio (§15): procedural layered music keyed to surge state, positional SFX, TTS VO.
+- G10 UI (§14): CRT skin, reticle ammo pips, day ledger, itemized manifest, onboarding.
+- G11 Ship: 300 vermin @60 fps focused (0.18 ms/tick sim); all 6 autotest scenarios
+  PASS after re-tuning (ally dps ~80% curve, shrieker talon swoop, M4 survival band
+  N16–42 — proxy bots die organically N30–33 in the Big One era); 90 Vitest specs;
+  zero-error cold start; docs refreshed.
