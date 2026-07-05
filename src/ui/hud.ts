@@ -117,9 +117,16 @@ export class Hud {
       const w = s.mech.weapons;
       const fmt = (k: string, slot: typeof w.L) =>
         slot.id === null ? `${k}:—` : slot.reloadT > 0 ? `${k}:RLD` : `${k}:${slot.mag}/${slot.reserve}`;
+      const back = s.mech.back;
+      const bTxt = back.id === null ? ''
+        : back.id === 'shield_pylon' ? `  B:SHIELD${back.activeT > 0 ? ` ${Math.ceil(back.shieldHp)}` : back.cooldownT > 0 ? ` cd${Math.ceil(back.cooldownT)}` : ' rdy'}`
+        : back.id === 'repair_rig' ? `  B:RIG ×${back.charges}`
+        : `  B:${back.id === 'ammo_cache' ? 'CACHE' : 'LIGHTS'}`;
+      const sSlot = w.S;
+      const lockTxt = sSlot.id !== null && sSlot.lockT > 0 ? (sSlot.lockT >= 1.2 ? ' LOCK' : ' …') : '';
       this.ammo.textContent = s.mech.loadout === 'work'
         ? 'WORK LOADOUT — no weapons (swap at barn)'
-        : `${fmt('L', w.L)}  ${fmt('R', w.R)}  ${fmt('S', w.S)}`;
+        : `${fmt('L', w.L)}  ${fmt('R', w.R)}  ${fmt('S', w.S)}${lockTxt}${bTxt}${s.mech.braced ? '  ⚓BRACED' : ''}`;
     } else {
       const p = s.pilot.weapon;
       this.ammo.textContent = `HP:${Math.max(0, Math.ceil(s.pilot.hp))}  SG:${p.mag}/${p.reserve}${p.reloadT > 0 ? ' RLD' : ''}  repair:${s.pilot.repairCharges}`;
@@ -128,6 +135,8 @@ export class Hud {
     // paper-doll tint by part hp
     for (const [part, cell] of this.dollCells) {
       const p = s.mech.parts[part];
+      if (!p) { cell.style.display = 'none'; continue; }
+      cell.style.display = '';
       const frac = p.hp / p.max;
       const corroded = s.mech.corrode.some((c) => c.part === part);
       cell.style.background = p.hp <= 0

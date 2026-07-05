@@ -18,6 +18,17 @@ export function deserializeState(json: string): GameState {
   if (typeof s.version !== 'number' || typeof s.seed !== 'string' || !Array.isArray(s.rng)) {
     throw new Error('save corrupt: missing core fields');
   }
+  // migrate pre-M2 saves: new fields get safe defaults
+  s.mech.chassis ??= 'workhorse';
+  s.mech.braced ??= false;
+  s.mech.bracePressed ??= false;
+  s.mech.back ??= { id: null, cooldownT: 0, activeT: 0, shieldHp: 0, charges: 0 };
+  s.backHeld ??= false;
+  s.ownedChassis ??= ['workhorse'];
+  for (const slot of [s.mech.weapons.L, s.mech.weapons.R, s.mech.weapons.S, s.pilot.weapon]) {
+    slot.lockT ??= 0;
+    slot.lockTarget ??= null;
+  }
   return s;
 }
 

@@ -34,7 +34,15 @@ export interface NightPlan {
 }
 
 export interface PartState { hp: number; max: number }
-export type MechPartId = 'cab' | 'lArm' | 'rArm' | 'lLeg' | 'rLeg';
+export type MechPartId = 'cab' | 'lArm' | 'rArm' | 'lLeg' | 'rLeg' | 'lLeg2' | 'rLeg2';
+
+export interface BackSlotState {
+  id: string | null;   // ammo_cache | shield_pylon | repair_rig | floodlights
+  cooldownT: number;
+  activeT: number;     // shield bubble time remaining
+  shieldHp: number;
+  charges: number;     // repair rig
+}
 
 export interface WeaponSlotState {
   id: WeaponId | null;
@@ -42,19 +50,25 @@ export interface WeaponSlotState {
   reserve: number;
   reloadT: number;   // >0 while reloading
   cooldownT: number; // time until next shot allowed
-  spinup: number;    // reserved (minigun is M2)
+  spinup: number;    // minigun barrel spin (0..spinupS)
+  lockT: number;     // missile lock progress (0..lockS)
+  lockTarget: number | null; // enemy id being locked
 }
 
 export type LoadoutMode = 'combat' | 'work';
 
 export interface MechState {
+  chassis: string;     // key into data/mechs.json
   pos: Vec2;
   yaw: number;
   heat: number;
   ventT: number;       // >0 while venting (manual or forced)
   forcedVent: boolean;
-  parts: Record<MechPartId, PartState>;
+  braced: boolean;     // §5.6 anchored stance
+  bracePressed: boolean; // interact edge detect for brace toggling
+  parts: Partial<Record<MechPartId, PartState>> & Record<'cab' | 'lArm' | 'rArm' | 'lLeg' | 'rLeg', PartState>;
   weapons: { L: WeaponSlotState; R: WeaponSlotState; S: WeaponSlotState };
+  back: BackSlotState;
   loadout: LoadoutMode;
   loadoutSwapT: number; // >0 while swapping at barn
   swapTarget: LoadoutMode | null;
@@ -114,6 +128,7 @@ export interface Projectile {
   damage: number;
   fromEnemy: boolean;
   arm: 'L' | 'R' | 'S' | null;
+  targetId?: number | null; // homing (missile rack)
 }
 
 export interface AcidPool { id: number; x: number; z: number; t: number }
@@ -194,6 +209,7 @@ export interface GameState {
   acidPools: AcidPool[];
   drone: AmmoDrone | null;
   overloadHoldS: number;
+  backHeld: boolean; // edge detect for the back-slot key
   stats: RunStats;
   plots: FarmPlot[];
   sprinklers: Sprinkler[];
@@ -213,36 +229,65 @@ export interface GameState {
   takeoverT: number;
   siegeT: number;
   ownedWeapons: string[];
+  ownedChassis: string[];
   pendingOrders: string[]; // delivered next freighter (§10 "delayed gratification is sacred")
   freighterPresent: boolean;
 }
 
 export function weaponSlot(id: WeaponId | null, reserveMult = 1): WeaponSlotState {
-  if (id === null) return { id: null, mag: 0, reserve: 0, reloadT: 0, cooldownT: 0, spinup: 0 };
+  if (id === null) return { id: null, mag: 0, reserve: 0, reloadT: 0, cooldownT: 0, spinup: 0, lockT: 0, lockTarget: null };
   const def = DATA.weapons[id];
-  return { id, mag: def.mag, reserve: Math.round(def.reserve * reserveMult), reloadT: 0, cooldownT: 0, spinup: 0 };
+  return { id, mag: def.mag, reserve: Math.round(def.reserve * reserveMult), reloadT: 0, cooldownT: 0, spinup: 0, lockT: 0, lockTarget: null };
 }
 
-export function createMech(pos: Vec2): MechState {
-  const def = DATA.mechs.workhorse;
+/** Chassis def for the current mech. */
+export function mdef(mech: { chassis: string }): (typeof DATA.mechs)['workhorse'] {
+  return (DATA.mechs as Record<string, (typeof DATA.mechs)['workhorse']>)[mech.chassis] ?? DATA.mechs.workhorse;
+}
+
+/** All leg part ids present on a mech. */
+export function legParts(mech: MechState): MechPartId[] {
+  return (['lLeg', 'rLeg', 'lLeg2', 'rLeg2'] as MechPartId[]).filter((k) => mech.parts[k] !== undefined);
+}
+
+/** Per-chassis collapse rule (§4.1): biped = any leg gone; Widow = both legs on one side. */
+export function isCrawling(mech: MechState): boolean {
+  const p = mech.parts;
+  if (p.lLeg2 !== undefined && p.rLeg2 !== undefined) {
+    return (p.lLeg.hp <= 0 && p.lLeg2.hp <= 0) || (p.rLeg.hp <= 0 && p.rLeg2.hp <= 0);
+  }
+  return p.lLeg.hp <= 0 || p.rLeg.hp <= 0;
+}
+
+export function createMech(pos: Vec2, chassis = 'workhorse'): MechState {
+  const def = (DATA.mechs as Record<string, (typeof DATA.mechs)['workhorse']>)[chassis] ?? DATA.mechs.workhorse;
+  const parts: MechState['parts'] = {
+    cab: { hp: def.cabHp, max: def.cabHp },
+    lArm: { hp: def.armHp, max: def.armHp },
+    rArm: { hp: def.armHp, max: def.armHp },
+    lLeg: { hp: def.legHp, max: def.legHp },
+    rLeg: { hp: def.legHp, max: def.legHp },
+  };
+  if (def.legs === 4) {
+    parts.lLeg2 = { hp: def.legHp, max: def.legHp };
+    parts.rLeg2 = { hp: def.legHp, max: def.legHp };
+  }
   return {
+    chassis,
     pos: { ...pos },
     yaw: 0,
     heat: 0,
     ventT: 0,
     forcedVent: false,
-    parts: {
-      cab: { hp: def.cabHp, max: def.cabHp },
-      lArm: { hp: def.armHp, max: def.armHp },
-      rArm: { hp: def.armHp, max: def.armHp },
-      lLeg: { hp: def.legHp, max: def.legHp },
-      rLeg: { hp: def.legHp, max: def.legHp },
-    },
+    braced: false,
+    bracePressed: false,
+    parts,
     weapons: {
       L: weaponSlot('autocannon', def.ammoReserveMult),
       R: weaponSlot(null),
       S: weaponSlot(null),
     },
+    back: { id: null, cooldownT: 0, activeT: 0, shieldHp: 0, charges: 0 },
     loadout: 'work',
     loadoutSwapT: 0,
     swapTarget: null,
@@ -311,6 +356,7 @@ export function createRun(seed: string, knobs: Knobs, rng: RngState, startCredit
     acidPools: [],
     drone: null,
     overloadHoldS: 0,
+    backHeld: false,
     stats: { kills: {}, creditsEarned: 0, cropsShipped: 0, peopleLost: [], mechsLost: 0 },
     // §11.2 start state: 2 plots (1 pre-planted Dome Wheat), 2 sprinklers, 3 cattle, T1, no turrets
     plots: [makePlot(nextId++, f0.x, f0.z, 'dome_wheat'), makePlot(nextId++, f1.x, f1.z, null)],
@@ -346,6 +392,7 @@ export function createRun(seed: string, knobs: Knobs, rng: RngState, startCredit
     takeoverT: 0,
     siegeT: 0,
     ownedWeapons: ['autocannon'],
+    ownedChassis: ['workhorse'],
     pendingOrders: [],
     freighterPresent: false,
     nextId,

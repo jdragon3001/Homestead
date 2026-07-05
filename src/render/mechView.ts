@@ -4,13 +4,23 @@ import * as THREE from 'three';
 import type { GameState } from '../sim/state';
 import { toon } from './toon';
 import { terrainHeight } from './terrain';
+import { isCrawling } from '../sim/state';
 
 export interface MechView {
   root: THREE.Group;
-  parts: Record<'cab' | 'lArm' | 'rArm' | 'lLeg' | 'rLeg', THREE.Group>;
+  parts: Record<string, THREE.Group>;
+  chassis: string;
   recoil(slot: string): void;
   sync(state: GameState, walkPhase: number): void;
 }
+
+// per-chassis silhouette knobs (§4 roster)
+const CHASSIS_LOOK: Record<string, { hull: number; dark: number; hipY: number; legScaleY: number; cabW: number; cabH: number; legPairs: number; cabY: number }> = {
+  workhorse:  { hull: 0xc7873c, dark: 0x5a4632, hipY: 3.05, legScaleY: 1.0,  cabW: 3.6, cabH: 2.6, legPairs: 1, cabY: 4.6 },
+  longstride: { hull: 0x9ab04f, dark: 0x4f5a38, hipY: 4.3,  legScaleY: 1.42, cabW: 2.9, cabH: 2.2, legPairs: 1, cabY: 5.7 },
+  widow:      { hull: 0x5f7a8e, dark: 0x3a4a56, hipY: 2.5,  legScaleY: 0.82, cabW: 4.6, cabH: 2.1, legPairs: 2, cabY: 3.9 },
+  jackknife:  { hull: 0xa8524a, dark: 0x54383a, hipY: 3.2,  legScaleY: 1.05, cabW: 2.7, cabH: 2.4, legPairs: 1, cabY: 4.7 },
+};
 
 function plate(w: number, h: number, d: number, color: number): THREE.Mesh {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), toon(color));
@@ -18,53 +28,61 @@ function plate(w: number, h: number, d: number, color: number): THREE.Mesh {
   return m;
 }
 
-export function buildMech(): MechView {
-  const hull = 0xc7873c; // mismatched rust-orange paint
-  const dark = 0x5a4632;
+export function buildMech(chassis = 'workhorse'): MechView {
+  const look = CHASSIS_LOOK[chassis] ?? CHASSIS_LOOK['workhorse']!;
+  const hull = look.hull;
+  const dark = look.dark;
   const steel = 0x8d9296;
 
   const root = new THREE.Group();
 
-  // articulated legs: hip pivot at y≈3.05, knee subgroup pivot below it
-  const lLeg = new THREE.Group();
-  const rLeg = new THREE.Group();
+  // articulated legs: hip pivot, knee subgroup pivot below it; Widow gets two pairs
+  const legGroups: Record<string, THREE.Group> = {};
   const knees: THREE.Group[] = [];
-  for (const [leg, side] of [[lLeg, -1], [rLeg, 1]] as const) {
-    leg.position.set(side * 1.1, 3.05, 0);
-    const hip = plate(1.0, 0.8, 1.0, steel);
-    hip.position.y = 0;
-    const thigh = plate(0.9, 1.6, 1.1, dark);
-    thigh.position.y = -0.85;
-    const knee = new THREE.Group();
-    knee.position.y = -1.6;
-    const shin = plate(0.8, 1.7, 1.4, steel);
-    shin.position.y = -0.65;
-    const foot = plate(1.3, 0.5, 2.1, dark);
-    foot.position.set(0, -1.35, 0.25);
-    knee.add(shin, foot);
-    knees.push(knee);
-    leg.add(hip, thigh, knee);
-    root.add(leg);
+  const pairZ = look.legPairs === 2 ? [0.95, -0.95] : [0];
+  for (let pair = 0; pair < look.legPairs; pair++) {
+    for (const side of [-1, 1] as const) {
+      const leg = new THREE.Group();
+      const key = (side < 0 ? 'lLeg' : 'rLeg') + (pair === 0 ? '' : '2');
+      leg.position.set(side * (look.legPairs === 2 ? 1.6 : 1.1), look.hipY, pairZ[pair]!);
+      const hip = plate(1.0, 0.8, 1.0, steel);
+      const thigh = plate(0.9, 1.6 * look.legScaleY, 1.1, dark);
+      thigh.position.y = -0.85 * look.legScaleY;
+      const knee = new THREE.Group();
+      knee.position.y = -1.6 * look.legScaleY;
+      const shin = plate(0.8, 1.7 * look.legScaleY, 1.4, steel);
+      shin.position.y = -0.65 * look.legScaleY;
+      const foot = plate(1.3, 0.5, 2.1, dark);
+      foot.position.set(0, -1.35 * look.legScaleY, 0.25);
+      knee.add(shin, foot);
+      knees.push(knee);
+      leg.add(hip, thigh, knee);
+      legGroups[key] = leg;
+      root.add(leg);
+    }
   }
+  const lLeg = legGroups['lLeg']!;
+  const rLeg = legGroups['rLeg']!;
 
   const cab = new THREE.Group();
-  const chest = plate(3.6, 2.6, 2.6, hull);
-  chest.position.y = 4.6;
-  const belly = plate(2.6, 1.0, 2.2, dark);
-  belly.position.y = 3.2;
-  const window = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.0, 0.2), new THREE.MeshBasicMaterial({ color: 0x8fd8e8 }));
-  window.position.set(0, 4.9, 1.35);
-  const cap = plate(2.8, 0.6, 2.0, dark);
-  cap.position.y = 6.1;
+  const chest = plate(look.cabW, look.cabH, 2.6, hull);
+  chest.position.y = look.cabY;
+  const belly = plate(look.cabW * 0.72, 1.0, 2.2, dark);
+  belly.position.y = look.cabY - 1.4;
+  const window = new THREE.Mesh(new THREE.BoxGeometry(look.cabW * 0.55, 1.0, 0.2), new THREE.MeshBasicMaterial({ color: 0x8fd8e8 }));
+  window.position.set(0, look.cabY + 0.3, 1.35);
+  const cap = plate(look.cabW * 0.78, 0.6, 2.0, dark);
+  cap.position.y = look.cabY + 1.5;
+  const dy = look.cabY - 4.6; // vertical offset vs the Workhorse reference layout
   const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 1.6, 6), toon(0x3d3d3d));
-  exhaust.position.set(-1.4, 6.6, -0.8);
+  exhaust.position.set(-1.4, 6.6 + dy, -0.8);
   const exhaust2 = exhaust.clone();
   exhaust2.position.x = -1.0;
   // welded patch plates for the farm-machine look
   const patch1 = plate(1.2, 0.9, 0.12, 0xa8743c);
-  patch1.position.set(1.0, 5.2, 1.32);
+  patch1.position.set(1.0, 5.2 + dy, 1.32);
   const patch2 = plate(0.9, 1.2, 0.12, 0x8a6a3f);
-  patch2.position.set(-1.2, 4.2, 1.32);
+  patch2.position.set(-1.2, 4.2 + dy, 1.32);
   cab.add(chest, belly, window, cap, exhaust, exhaust2, patch1, patch2);
   root.add(cab);
 
@@ -73,13 +91,14 @@ export function buildMech(): MechView {
   const armInner: Record<string, THREE.Group> = {};
   for (const [arm, side, key] of [[lArm, -1, 'L'], [rArm, 1, 'R']] as const) {
     const inner = new THREE.Group(); // recoil offset target
+    const armX = look.cabW / 2 + 0.7;
     const shoulder = plate(1.3, 1.3, 1.5, dark);
-    shoulder.position.set(side * 2.5, 5.4, 0);
+    shoulder.position.set(side * armX, 5.4 + dy, 0);
     const limb = plate(0.9, 0.9, 2.6, hull);
-    limb.position.set(side * 2.5, 4.7, 0.6);
+    limb.position.set(side * armX, 4.7 + dy, 0.6);
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 1.8, 8), toon(0x3d3d3d));
     barrel.rotation.x = Math.PI / 2;
-    barrel.position.set(side * 2.5, 4.7, 2.3);
+    barrel.position.set(side * armX, 4.7 + dy, 2.3);
     barrel.name = 'barrel';
     inner.add(shoulder, limb, barrel);
     arm.add(inner);
@@ -88,10 +107,10 @@ export function buildMech(): MechView {
   }
   // shoulder mount block (S weapon sits here visually)
   const shoulderMount = plate(1.2, 0.8, 1.6, steel);
-  shoulderMount.position.set(0, 6.6, -0.4);
+  shoulderMount.position.set(0, 6.6 + dy, -0.4);
   cab.add(shoulderMount);
 
-  const parts = { cab, lArm, rArm, lLeg, rLeg };
+  const parts: Record<string, THREE.Group> = { cab, lArm, rArm, ...legGroups };
 
   // per-part material instances so damage tinting is independent
   for (const group of Object.values(parts)) {
@@ -104,7 +123,7 @@ export function buildMech(): MechView {
   const sparks = new Map<string, THREE.Mesh>();
   const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffd76a });
   const sparkAnchors: Record<string, [number, number, number]> = {
-    cab: [0.8, 5.6, 1.0], lArm: [-2.5, 5.0, 1.2], rArm: [2.5, 5.0, 1.2], lLeg: [-1.1, 1.6, 0.6], rLeg: [1.1, 1.6, 0.6],
+    cab: [0.8, 5.6 + dy, 1.0], lArm: [-look.cabW / 2 - 0.7, 5.0 + dy, 1.2], rArm: [look.cabW / 2 + 0.7, 5.0 + dy, 1.2], lLeg: [-1.1, 1.6, 0.6], rLeg: [1.1, 1.6, 0.6],
   };
   for (const [key, [sx, sy, sz]] of Object.entries(sparkAnchors)) {
     const sp = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.16), sparkMat);
@@ -135,12 +154,16 @@ export function buildMech(): MechView {
     const m = state.mech;
     root.position.set(m.pos.x, 0, m.pos.z);
     root.rotation.y = m.yaw;
-    const crawling = m.parts.lLeg.hp <= 0 || m.parts.rLeg.hp <= 0;
-    // hip swing + knee bend, out of phase per leg
-    lLeg.rotation.x = Math.sin(walkPhase) * (crawling ? 0.15 : 0.55);
-    rLeg.rotation.x = -Math.sin(walkPhase) * (crawling ? 0.15 : 0.55);
-    knees[0]!.rotation.x = crawling ? 0.2 : Math.max(0, -Math.sin(walkPhase - 0.6)) * 0.8;
-    knees[1]!.rotation.x = crawling ? 0.2 : Math.max(0, Math.sin(walkPhase - 0.6)) * 0.8;
+    const crawling = isCrawling(m);
+    // hip swing + knee bend, out of phase per leg (pairs offset for the Widow scuttle)
+    let li = 0;
+    for (const [key, leg] of Object.entries(legGroups)) {
+      const phase = walkPhase + (key.endsWith('2') ? Math.PI / 2 : 0);
+      const dir = key.startsWith('l') ? 1 : -1;
+      leg.rotation.x = Math.sin(phase) * dir * (crawling ? 0.15 : 0.55);
+      knees[li]!.rotation.x = crawling ? 0.2 : Math.max(0, -Math.sin(phase - 0.6) * dir) * 0.8;
+      li++;
+    }
     root.position.y = terrainHeight(m.pos.x, m.pos.z) + (crawling ? -1.6 : Math.abs(Math.sin(walkPhase)) * 0.14);
     root.rotation.x = crawling ? 0.35 : 0;
     // subtle cab sway with the gait
@@ -160,6 +183,7 @@ export function buildMech(): MechView {
     // §4.1 visual damage states at 100/60/25%: tint darkens, sparks below 60, smoke at low cab
     for (const [key, group] of Object.entries(parts)) {
       const p = m.parts[key as keyof typeof m.parts];
+      if (!p) continue;
       const frac = p.hp / p.max;
       group.visible = p.hp > 0 || key === 'cab';
       const corroded = m.corrode.some((c) => c.part === key);
@@ -178,12 +202,12 @@ export function buildMech(): MechView {
     }
     smoke.visible = m.parts.cab.hp / m.parts.cab.max < 0.6;
     if (smoke.visible) {
-      smoke.position.set(0, 6.6 + Math.sin(walkPhase * 2) * 0.2, 0);
+      smoke.position.set(0, 6.6 + dy + Math.sin(walkPhase * 2) * 0.2, 0);
       smoke.scale.setScalar(0.8 + (1 - m.parts.cab.hp / m.parts.cab.max));
     }
   }
 
-  return { root, parts, recoil, sync };
+  return { root, parts, chassis, recoil, sync };
 }
 
 export function buildPilot(): { root: THREE.Group; sync(state: GameState, walkPhase: number): void } {

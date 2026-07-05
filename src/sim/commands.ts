@@ -1,7 +1,7 @@
 // Player economy/farm/barn commands — all serializable (§1.4), validated here.
 import { DATA } from '../core/data';
 import type { GameState, LoadoutMode } from './state';
-import { weaponSlot } from './state';
+import { weaponSlot, mdef, createMech } from './state';
 import type { SimCommand } from './input';
 import type { SimEvent } from './events';
 
@@ -133,20 +133,55 @@ export function handleCommand(state: GameState, cmd: SimCommand, events: SimEven
       return true;
     }
     case 'equip': {
-      const { slot, weapon } = cmd as unknown as { slot: 'L' | 'R' | 'S'; weapon: string | null };
+      const { slot, weapon } = cmd as unknown as { slot: 'L' | 'R' | 'S' | 'B'; weapon: string | null };
       if (!nearBarn(state)) return fail(events, 'not at the barn'), true;
       if (weapon !== null && !state.ownedWeapons.includes(weapon)) return fail(events, 'not owned'), true;
-      const wdef = weapon !== null ? DATA.weapons[weapon as keyof typeof DATA.weapons] : null;
+      const wdef = weapon !== null ? (DATA.weapons as Record<string, { slot: string; mountClass?: string; charges?: number }>)[weapon] : null;
+      if (slot === 'B') {
+        if (wdef && wdef.slot !== 'back') return fail(events, 'wrong slot'), true;
+        state.mech.back = { id: weapon, cooldownT: 0, activeT: 0, shieldHp: 0, charges: wdef?.charges ?? 0 };
+        events.push({ type: 'equipped', slot, weapon });
+        return true;
+      }
       if (wdef && ((wdef.slot === 'shoulder') !== (slot === 'S'))) return fail(events, 'wrong slot'), true;
-      state.mech.weapons[slot] = weaponSlot(weapon as never, DATA.mechs.workhorse.ammoReserveMult);
+      if (wdef && wdef.slot === 'back') return fail(events, 'wrong slot'), true;
+      // shoulder mount class gate (§4/§5): light < medium < heavy; exotic needs an exotic chassis
+      if (wdef && slot === 'S' && wdef.mountClass !== undefined) {
+        const chassis = mdef(state.mech);
+        if (wdef.mountClass === 'exotic') {
+          if (!chassis.exotic) return fail(events, `${chassis.name} can't mount exotics`), true;
+        } else {
+          const order = ['light', 'medium', 'heavy'];
+          if (order.indexOf(wdef.mountClass) > order.indexOf(chassis.shoulderClass)) {
+            return fail(events, `${chassis.name} shoulder is ${chassis.shoulderClass}-class`), true;
+          }
+        }
+      }
+      state.mech.weapons[slot] = weaponSlot(weapon as never, mdef(state.mech).ammoReserveMult);
       events.push({ type: 'equipped', slot, weapon });
+      return true;
+    }
+    case 'swapChassis': {
+      const { chassis } = cmd as unknown as { chassis: string };
+      if (!nearBarn(state)) return fail(events, 'not at the barn'), true;
+      if (state.time.phase !== 'day') return fail(events, 'chassis work is a daylight job'), true;
+      if (!state.ownedChassis.includes(chassis)) return fail(events, 'not owned'), true;
+      if (state.mech.chassis === chassis) return true;
+      if (state.mech.destroyed) return fail(events, 'nothing left to rebuild on'), true;
+      const pos = { ...state.mech.pos };
+      state.mech = createMech(pos, chassis);
+      events.push({ type: 'chassisSwapped', chassis });
       return true;
     }
     case 'order': {
       const { item } = cmd as unknown as { item: string };
       if (!state.freighterPresent || !nearDepot(state)) return fail(events, 'freighter not here'), true;
+      const weaponIds = ['scatter_cannon', 'flamer', 'grenade_pod', 'minigun', 'ripper_saw',
+        'missile_rack', 'mortar', 'railgun', 'ammo_cache', 'shield_pylon', 'repair_rig', 'floodlights'];
+      const chassisIds = ['longstride', 'widow', 'jackknife'];
       const entry = [
-        ...['scatter_cannon', 'flamer', 'grenade_pod'].map((id) => ({ id, price: DATA.weapons[id as keyof typeof DATA.weapons].price })),
+        ...weaponIds.map((id) => ({ id, price: DATA.weapons[id as keyof typeof DATA.weapons].price })),
+        ...chassisIds.map((id) => ({ id: `chassis_${id}`, price: (DATA.mechs as Record<string, { price: number }>)[id]!.price })),
         { id: 'calf', price: eco.calfPrice },
         { id: 'seed_quickroot', price: eco.seedPrices.quickroot },
         { id: 'seed_dome_wheat', price: eco.seedPrices.dome_wheat },
@@ -210,7 +245,10 @@ export function handleCommand(state: GameState, cmd: SimCommand, events: SimEven
 }
 
 export function reloadAll(state: GameState): void {
-  const mult = DATA.mechs.workhorse.ammoReserveMult;
+  const cacheMult = state.mech.back.id === 'ammo_cache'
+    ? ((DATA.weapons as Record<string, { reserveMult?: number }>)['ammo_cache']?.reserveMult ?? 1.5)
+    : 1;
+  const mult = mdef(state.mech).ammoReserveMult * cacheMult;
   for (const slot of Object.values(state.mech.weapons)) {
     if (slot.id !== null) {
       const def = DATA.weapons[slot.id];

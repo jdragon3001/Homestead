@@ -65,6 +65,19 @@ export function resolveStatics(p: Vec2, radius: number): void {
   }
 }
 
+/** Anchor points (§2.2/§5.6): heavy posts + scarecrow per farm. */
+export function anchors(): Vec2[] {
+  const out: Vec2[] = [];
+  for (const f of Object.values(W.farms)) {
+    for (const [dx, dz] of W.anchorOffsets) out.push({ x: f.x + (dx as number), z: f.z + (dz as number) });
+  }
+  return out;
+}
+
+export function nearAnchor(p: Vec2): boolean {
+  return anchors().some((a) => Math.hypot(p.x - a.x, p.z - a.z) < W.anchorRadiusM);
+}
+
 /** Clamp position inside the dome. */
 export function clampToDome(p: Vec2): void {
   const r = Math.hypot(p.x, p.z);

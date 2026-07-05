@@ -76,7 +76,7 @@ export class ContextMenu {
     if (near(W.playerFarm.barn.x, W.playerFarm.barn.z, 30)) {
       this.head('BARN');
       let missing = 0;
-      for (const p of Object.values(s.mech.parts)) missing += p.max - p.hp;
+      for (const p of Object.values(s.mech.parts)) { if (p) missing += p.max - p.hp; }
       const cost = Math.ceil(missing * eco.mechRepairCrPerHp);
       this.btn(`Repair mech (${cost} cr)`, missing > 0 && s.credits >= cost && !s.mech.destroyed ? () => q({ c: 'barnRepair' }) : null);
       this.btn(s.time.phase === 'day' ? 'Reload all (free)' : `Reload all (${eco.barnMidnightReloadChannelS}s channel)`, () => q({ c: 'barnReload' }));
@@ -86,11 +86,18 @@ export class ContextMenu {
       this.head('equip (owned)');
       for (const wid of s.ownedWeapons) {
         const def = DATA.weapons[wid as keyof typeof DATA.weapons];
-        const slot = def.slot === 'shoulder' ? 'S' : undefined;
-        if (slot === 'S') this.btn(`S ← ${def.name}`, () => q({ c: 'equip', slot: 'S', weapon: wid }));
+        if (def.slot === 'shoulder') this.btn(`S ← ${def.name}`, () => q({ c: 'equip', slot: 'S', weapon: wid }));
+        else if (def.slot === 'back') this.btn(`B ← ${def.name}`, () => q({ c: 'equip', slot: 'B', weapon: wid }));
         else {
           this.btn(`L ← ${def.name}`, () => q({ c: 'equip', slot: 'L', weapon: wid }));
           this.btn(`R ← ${def.name}`, () => q({ c: 'equip', slot: 'R', weapon: wid }));
+        }
+      }
+      if (s.ownedChassis.length > 1) {
+        this.head(`chassis (current: ${s.mech.chassis})`);
+        for (const ch of s.ownedChassis) {
+          if (ch === s.mech.chassis) continue;
+          this.btn(`Rebuild as ${ch.toUpperCase()} (day only)`, s.time.phase === 'day' ? () => q({ c: 'swapChassis', chassis: ch }) : null);
         }
       }
     }
@@ -108,7 +115,7 @@ export class ContextMenu {
       }
       this.head('ORDER — arrives next freighter');
       for (const item of catalog()) {
-        const owned = s.ownedWeapons.includes(item.id) || (item.id === 'sensor_t2' && s.sensorTier >= 2);
+        const owned = s.ownedWeapons.includes(item.id) || (item.id === 'sensor_t2' && s.sensorTier >= 2) || (item.id.startsWith('chassis_') && s.ownedChassis.includes(item.id.slice(8)));
         const pending = s.pendingOrders.includes(item.id);
         const label = `${item.label} — ${item.price} cr${owned ? ' (owned)' : pending ? ' (ordered)' : ''}`;
         this.btn(label, !owned && !pending && s.credits >= item.price ? () => q({ c: 'order', item: item.id }) : null);

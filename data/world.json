@@ -3,41 +3,139 @@
   "domeRadiusM": 590,
   "roadSpeedMult": 1.15,
   "roadHalfWidthM": 5,
-  "depot": { "x": 0, "z": 0 },
+  "depot": {
+    "x": 0,
+    "z": 0
+  },
   "farms": {
-    "player": { "x": 0, "z": 330 },
-    "north": { "x": 0, "z": -340 },
-    "east": { "x": 345, "z": 20 },
-    "west": { "x": -335, "z": -10 }
+    "player": {
+      "x": 0,
+      "z": 330
+    },
+    "north": {
+      "x": 0,
+      "z": -340
+    },
+    "east": {
+      "x": 345,
+      "z": 20
+    },
+    "west": {
+      "x": -335,
+      "z": -10
+    }
   },
   "playerFarm": {
-    "barn": { "x": -40, "z": 330 },
-    "farmhouse": { "x": 10, "z": 355 },
-    "bunkerHatch": { "x": 25, "z": 340 },
-    "silo": { "x": -15, "z": 310 },
-    "paddock": { "x": 55, "z": 305, "w": 40, "h": 30 },
+    "barn": {
+      "x": -40,
+      "z": 330
+    },
+    "farmhouse": {
+      "x": 10,
+      "z": 355
+    },
+    "bunkerHatch": {
+      "x": 25,
+      "z": 340
+    },
+    "silo": {
+      "x": -15,
+      "z": 310
+    },
+    "paddock": {
+      "x": 55,
+      "z": 305,
+      "w": 40,
+      "h": 30
+    },
     "fieldOrigins": [
-      { "x": -70, "z": 260 },
-      { "x": -30, "z": 260 },
-      { "x": 10, "z": 260 },
-      { "x": 50, "z": 260 }
+      {
+        "x": -70,
+        "z": 260
+      },
+      {
+        "x": -30,
+        "z": 260
+      },
+      {
+        "x": 10,
+        "z": 260
+      },
+      {
+        "x": 50,
+        "z": 260
+      }
     ]
   },
   "farmBuildings": [
-    { "name": "barn", "dx": -40, "dz": 0, "w": 17, "d": 15 },
-    { "name": "farmhouse", "dx": 10, "dz": 25, "w": 11, "d": 9 },
-    { "name": "silo", "dx": -15, "dz": -20, "w": 7.5, "d": 7.5 }
+    {
+      "name": "barn",
+      "dx": -40,
+      "dz": 0,
+      "w": 17,
+      "d": 15
+    },
+    {
+      "name": "farmhouse",
+      "dx": 10,
+      "dz": 25,
+      "w": 11,
+      "d": 9
+    },
+    {
+      "name": "silo",
+      "dx": -15,
+      "dz": -20,
+      "w": 7.5,
+      "d": 7.5
+    }
   ],
   "depotColliders": [
-    { "name": "waterTower", "dx": 30, "dz": 8, "w": 2.5, "d": 2.5 }
+    {
+      "name": "waterTower",
+      "dx": 30,
+      "dz": 8,
+      "w": 2.5,
+      "d": 2.5
+    }
   ],
   "breachNodes": [
-    { "id": "WP1", "x": 0, "z": -560, "landmark": "north ridge gap" },
-    { "id": "WP2", "x": 480, "z": -290, "landmark": "creek bed" },
-    { "id": "WP3", "x": 490, "z": 280, "landmark": "east tree line" },
-    { "id": "WP4", "x": 60, "z": 555, "landmark": "south fence stiles" },
-    { "id": "WP5", "x": -450, "z": 330, "landmark": "old quarry" },
-    { "id": "WP6", "x": -500, "z": -250, "landmark": "west windbreak" }
+    {
+      "id": "WP1",
+      "x": 0,
+      "z": -560,
+      "landmark": "north ridge gap"
+    },
+    {
+      "id": "WP2",
+      "x": 480,
+      "z": -290,
+      "landmark": "creek bed"
+    },
+    {
+      "id": "WP3",
+      "x": 490,
+      "z": 280,
+      "landmark": "east tree line"
+    },
+    {
+      "id": "WP4",
+      "x": 60,
+      "z": 555,
+      "landmark": "south fence stiles"
+    },
+    {
+      "id": "WP5",
+      "x": -450,
+      "z": 330,
+      "landmark": "old quarry"
+    },
+    {
+      "id": "WP6",
+      "x": -500,
+      "z": -250,
+      "landmark": "west windbreak"
+    }
   ],
   "enemyAiFullRangeM": 80,
   "goalWeights": {
@@ -59,5 +157,27 @@
     "fovDeg": 55,
     "fovSprintBonusDeg": 8
   },
-  "npcSpeeds": { "kid": 4, "adult": 5 }
+  "npcSpeeds": {
+    "kid": 4,
+    "adult": 5
+  },
+  "anchorOffsets": [
+    [
+      -5,
+      -35
+    ],
+    [
+      40,
+      5
+    ],
+    [
+      -55,
+      30
+    ],
+    [
+      -62,
+      -42
+    ]
+  ],
+  "anchorRadiusM": 4
 }

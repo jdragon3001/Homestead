@@ -26,6 +26,9 @@ export class GameRenderer {
   fx: FxView;
   gibs: GibSystem;
   private crate: THREE.Mesh;
+  private shield: THREE.Mesh;
+  private rail: THREE.Mesh;
+  private railT = 0;
   private outline: OutlinePipeline;
   private world: THREE.Group;
   private terrain: THREE.Mesh;
@@ -58,6 +61,18 @@ export class GameRenderer {
     this.crate = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.2, 1.6), new THREE.MeshToonMaterial({ color: 0xd8b04a }));
     this.crate.visible = false;
     this.scene.add(this.crate);
+    this.shield = new THREE.Mesh(
+      new THREE.SphereGeometry(5.2, 20, 12),
+      new THREE.MeshBasicMaterial({ color: 0x7ac8ff, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    this.shield.visible = false;
+    this.scene.add(this.shield);
+    this.rail = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, 0.16, 1),
+      new THREE.MeshBasicMaterial({ color: 0xbfe8ff }),
+    );
+    this.rail.visible = false;
+    this.scene.add(this.rail);
     this.outline = new OutlinePipeline(this.renderer, this.scene, this.rig.camera);
 
     window.addEventListener('resize', () => {
@@ -114,6 +129,16 @@ export class GameRenderer {
         case 'sacDetonate':
           this.rig.addTrauma(V.traumaPerExplosion);
           break;
+        case 'railBeam': {
+          const x = e['x'] as number, z = e['z'] as number, yaw = e['yaw'] as number, range = e['range'] as number;
+          this.rail.scale.set(1, 1, range);
+          this.rail.position.set(x + Math.sin(yaw) * range * 0.5, terrainHeight(x, z) + 4.7, z + Math.cos(yaw) * range * 0.5);
+          this.rail.rotation.y = yaw;
+          this.rail.visible = true;
+          this.railT = 0.09;
+          this.rig.addTrauma(0.55);
+          break;
+        }
       }
     }
   }
@@ -151,12 +176,28 @@ export class GameRenderer {
       }
     }
 
+    if (this.mechView.chassis !== state.mech.chassis) {
+      this.scene.remove(this.mechView.root);
+      this.mechView = buildMech(state.mech.chassis);
+      this.scene.add(this.mechView.root);
+    }
     this.mechView.sync(state, this.walkPhase);
     this.pilotView.sync(state, this.walkPhase);
     this.enemyView.sync(state, performance.now() / 1000);
     this.farmView.sync(state);
     this.fx.sync(state, dt);
     this.gibs.step(dt);
+    // shield bubble + rail beam flash
+    this.shield.visible = state.mech.back.activeT > 0 && !state.mech.destroyed;
+    if (this.shield.visible) {
+      this.shield.position.set(state.mech.pos.x, terrainHeight(state.mech.pos.x, state.mech.pos.z) + 4.2, state.mech.pos.z);
+      (this.shield.material as THREE.MeshBasicMaterial).opacity = 0.1 + 0.08 * Math.sin(performance.now() / 120) + 0.1 * (state.mech.back.shieldHp / 800);
+    }
+    if (this.railT > 0) {
+      this.railT -= dt;
+      if (this.railT <= 0) this.rail.visible = false;
+    }
+
     const d = state.drone;
     this.crate.visible = d !== null && d.landed;
     if (d && d.landed) this.crate.position.set(d.crateX, terrainHeight(d.crateX, d.crateZ) + 0.6, d.crateZ);

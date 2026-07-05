@@ -79,6 +79,7 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig): void {
       }
       const i = input.sample();
       i.yaw = gfx.rig.aimYawFor(state); // parallax-corrected: shots land under the reticle
+      i.aimDist = gfx.rig.lastAimDist;
       if (forced && forced.ticks > 0) {
         Object.assign(i, forced.input);
         forced.ticks -= 1;

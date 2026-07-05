@@ -2,6 +2,7 @@
 import { DATA } from '../core/data';
 import { rand } from '../core/rng';
 import type { GameState, EnemyState, MechPartId, WeaponSlotState, Projectile } from './state';
+import { mdef, isCrawling, legParts } from './state';
 import type { TickInput } from './input';
 import type { SimEvent } from './events';
 import { mechCrawling } from './mech';
@@ -14,6 +15,9 @@ interface WDef {
   damage?: number; dps?: number; pellets?: number; projectileSpeed?: number; spreadDeg?: number;
   rangeM?: number; coneDeg?: number; burnDps?: number; burnS?: number; aoeM?: number;
   arcGravity?: number; recoil: number; hitStopMs: number; knockback: number; ignitesCrops?: boolean;
+  melee?: boolean; spinupS?: number; lockS?: number; lockConeDeg?: number; arcSpeedH?: number;
+  pierce?: boolean; shakeChance?: number; reserveMult?: number; bubbleHp?: number; activeS?: number;
+  cooldownS?: number; charges?: number; repairHp?: number; flinchS?: number; mountClass?: string;
 }
 
 function wdef(id: string): WDef {
@@ -102,7 +106,16 @@ export function spawnAcidPool(state: GameState, x: number, z: number, events: Si
 export function damageMechPart(state: GameState, part: MechPartId, amount: number, events: SimEvent[]): void {
   const m = state.mech;
   if (m.destroyed) return;
+  // shield pylon bubble absorbs first (§5 back slot)
+  if (m.back.activeT > 0 && m.back.shieldHp > 0) {
+    const soak = Math.min(m.back.shieldHp, amount);
+    m.back.shieldHp -= soak;
+    amount -= soak;
+    events.push({ type: 'shieldHit', soak });
+    if (amount <= 0) return;
+  }
   const p = m.parts[part];
+  if (!p) return;
   if (p.hp <= 0 && part !== 'cab') {
     m.parts.cab.hp -= amount; // destroyed limb: overflow to cab
     events.push({ type: 'mechHit', part: 'cab', amount });
@@ -113,9 +126,9 @@ export function damageMechPart(state: GameState, part: MechPartId, amount: numbe
       p.hp = 0;
       if (part !== 'cab') {
         events.push({ type: 'mechPartDestroyed', part });
-        if (part === 'lLeg' || part === 'rLeg') events.push({ type: 'enemyCrawl', id: -1, kind: 'mech' });
+        if (legParts(m).includes(part) && isCrawling(m)) events.push({ type: 'enemyCrawl', id: -1, kind: 'mech' });
       }
-    } else if (p.hp <= p.max * DATA.mechs.workhorse.armDisabledPct) {
+    } else if (p.hp <= p.max * mdef(state.mech).armDisabledPct) {
       events.push({ type: 'mechPartDisabled', part });
     }
   }
@@ -129,7 +142,7 @@ export function destroyMech(state: GameState, events: SimEvent[], ejectBonus: nu
   state.stats.mechsLost += 1;
   events.push({ type: 'mechDestroyed', x: m.pos.x, z: m.pos.z });
   if (state.player.mode === 'mech') {
-    const def = DATA.mechs.workhorse;
+    const def = mdef(state.mech);
     const survived = rand(state.rng) < def.ejectSurvivalBase + ejectBonus;
     events.push({ type: 'eject', survived });
     if (survived) {
@@ -146,15 +159,27 @@ export function destroyMech(state: GameState, events: SimEvent[], ejectBonus: nu
 // ---------- firing ----------
 function tryFire(state: GameState, slotKey: ArmKey, slot: WeaponSlotState, input: TickInput, events: SimEvent[]): void {
   const m = state.mech;
-  if (slot.id === null || slot.cooldownT > 0 || slot.reloadT > 0 || slot.mag <= 0) return;
-  if (m.parts[ARM_PART[slotKey]].hp <= 0) return;
+  if (slot.id === null || slot.cooldownT > 0 || slot.reloadT > 0) return;
+  if ((m.parts[ARM_PART[slotKey]]?.hp ?? 0) <= 0) return;
   const def = wdef(slot.id);
+  const melee = def.melee === true;
+  if (!melee && slot.mag <= 0) return;
+
+  // minigun spin-up: no rounds until the barrels are up to speed
+  if (def.spinupS !== undefined && slot.spinup < def.spinupS) return;
+
+  // missile lock-on: handled in missileLockSystem; tryFire only launches when locked
+  if (def.lockS !== undefined) {
+    if (slot.lockT < def.lockS || slot.lockTarget === null) return;
+    launchMissile(state, slotKey, slot, def, events);
+    return;
+  }
 
   slot.cooldownT = 1 / def.fireRate;
-  slot.mag -= 1;
-  m.heat = Math.min(DATA.mechs.workhorse.heatMax, m.heat + def.heatPerShot * DATA.mechs.workhorse.heatPerShotMult);
-  if (m.heat >= DATA.mechs.workhorse.heatMax && m.ventT === 0) {
-    m.ventT = DATA.mechs.workhorse.forcedVentS;
+  if (!melee) slot.mag -= 1;
+  m.heat = Math.min(mdef(state.mech).heatMax, m.heat + def.heatPerShot * mdef(state.mech).heatPerShotMult);
+  if (m.heat >= mdef(state.mech).heatMax && m.ventT === 0) {
+    m.ventT = mdef(state.mech).forcedVentS;
     m.forcedVent = true;
     events.push({ type: 'vent', forced: true });
   }
@@ -170,8 +195,65 @@ function tryFire(state: GameState, slotKey: ArmKey, slot: WeaponSlotState, input
     return;
   }
 
+  // ripper saw (§5): ammo-free melee cone; PRD-canon gnaw shake-off
+  if (def.melee === true) {
+    const perTick = def.dps! / def.fireRate;
+    for (const e of state.enemies) {
+      if (e.dead) continue;
+      if (e.attached) {
+        damageEnemy(state, e, perTick, 'body', events, { fromMech: true, hitStopMs: def.hitStopMs });
+        if (rand(state.rng) < (def.shakeChance ?? 0.9)) {
+          e.attached = false;
+          events.push({ type: 'gnawShaken', id: e.id });
+        }
+        continue;
+      }
+      const dx = e.pos.x - m.pos.x, dz = e.pos.z - m.pos.z;
+      if (Math.hypot(dx, dz) > def.rangeM!) continue;
+      if (Math.abs(normAngle(Math.atan2(dx, dz) - yaw)) > ((def.coneDeg! / 2) * Math.PI) / 180) continue;
+      damageEnemy(state, e, perTick, rollHitPart(state, e, false, 1.4), events, { fromMech: true, hitStopMs: def.hitStopMs });
+    }
+    events.push({ type: 'sawSwing', x: m.pos.x, z: m.pos.z, yaw });
+    return;
+  }
+
+  // railgun (§5): instant pierce line
+  if (def.pierce === true) {
+    const sin = Math.sin(yaw), cos = Math.cos(yaw);
+    let hits = 0;
+    for (const e of state.enemies) {
+      if (e.dead) continue;
+      const dx = e.pos.x - m.pos.x, dz = e.pos.z - m.pos.z;
+      const along = dx * sin + dz * cos;
+      if (along < 0 || along > def.rangeM!) continue;
+      const edef = DATA.enemies[e.kind as keyof typeof DATA.enemies];
+      if (Math.abs(dx * cos - dz * sin) > edef.radiusM + 0.6) continue;
+      damageEnemy(state, e, def.damage!, 'body', events, { fromMech: true, hitStopMs: hits === 0 ? def.hitStopMs : 0 });
+      hits++;
+    }
+    events.push({ type: 'railBeam', x: ox, z: oz, yaw, range: def.rangeM! });
+    return;
+  }
+
+  // mortar (§5): long arc onto the reticle ground point
+  if (slot.id === 'mortar') {
+    const dist = Math.max(15, Math.min(95, input.aimDist));
+    const speedH = def.arcSpeedH ?? 30;
+    const T = dist / speedH;
+    const g = def.arcGravity ?? 22;
+    const y0 = 5.5;
+    const a = yaw + (rand(state.rng) - 0.5) * ((def.spreadDeg ?? 0) * Math.PI / 180);
+    state.projectiles.push({
+      id: state.nextId++, weapon: slot.id, x: ox, y: y0, z: oz,
+      // vy chosen so the shell lands exactly at the reticle distance from launch height
+      vx: Math.sin(a) * speedH, vy: (g * T) / 2 + (0.2 - y0) / T, vz: Math.cos(a) * speedH,
+      ttl: T + 3, damage: def.damage ?? 0, fromEnemy: false, arm: slotKey,
+    });
+    return;
+  }
+
   const pellets = def.pellets ?? 1;
-  const spread = ((def.spreadDeg ?? 0) * Math.PI) / 180 * DATA.mechs.workhorse.spreadMult;
+  const spread = ((def.spreadDeg ?? 0) * Math.PI) / 180 * mdef(state.mech).spreadMult;
   for (let i = 0; i < pellets; i++) {
     const a = yaw + (rand(state.rng) - 0.5) * 2 * spread;
     const speed = def.projectileSpeed ?? 200;
@@ -196,6 +278,62 @@ function tryFire(state: GameState, slotKey: ArmKey, slot: WeaponSlotState, input
       if (e.attached && !e.dead && rand(state.rng) < 0.7) damageEnemy(state, e, (def.damage ?? 0) * 3, 'body', events, { fromMech: true });
     }
   }
+}
+
+function launchMissile(state: GameState, slotKey: ArmKey, slot: WeaponSlotState, def: ReturnType<typeof wdef>, events: SimEvent[]): void {
+  const m = state.mech;
+  slot.cooldownT = 1 / def.fireRate;
+  slot.mag -= 1;
+  slot.lockT = 0;
+  const chassis = mdef(m);
+  m.heat = Math.min(chassis.heatMax, m.heat + def.heatPerShot * chassis.heatPerShotMult);
+  const yaw = m.yaw;
+  const ox = m.pos.x + Math.sin(yaw) * 1.5, oz = m.pos.z + Math.cos(yaw) * 1.5;
+  events.push({ type: 'shot', arm: slotKey, weapon: slot.id, x: ox, z: oz, yaw, recoil: def.recoil });
+  state.projectiles.push({
+    id: state.nextId++, weapon: 'missile_rack', x: ox, y: 6.5, z: oz,
+    vx: Math.sin(yaw) * def.projectileSpeed!, vy: 0, vz: Math.cos(yaw) * def.projectileSpeed!,
+    ttl: 6, damage: def.damage ?? 0, fromEnemy: false, arm: slotKey, targetId: slot.lockTarget,
+  });
+  slot.lockTarget = null;
+}
+
+/** Missile lock-on (§5): hold fire with a target near the reticle for lockS seconds. */
+function missileLockSystem(state: GameState, input: TickInput, dt: number, canFight: boolean, events: SimEvent[]): void {
+  const slot = state.mech.weapons.S;
+  if (slot.id === null) return;
+  const def = wdef(slot.id);
+  if (def.lockS === undefined) return;
+  if (!canFight || !input.fireS || slot.mag <= 0 || slot.reloadT > 0 || slot.cooldownT > 0) {
+    slot.lockT = 0;
+    slot.lockTarget = null;
+    return;
+  }
+  // best target inside the lock cone
+  const cone = ((def.lockConeDeg ?? 18) * Math.PI / 180) / 2;
+  let best: number | null = null;
+  let bd = 110;
+  for (const e of state.enemies) {
+    if (e.dead || e.fleeing) continue;
+    const dx = e.pos.x - state.mech.pos.x, dz = e.pos.z - state.mech.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d > bd) continue;
+    if (Math.abs(normAngle(Math.atan2(dx, dz) - input.yaw)) > cone) continue;
+    bd = d;
+    best = e.id;
+  }
+  if (best === null) {
+    slot.lockT = Math.max(0, slot.lockT - dt * 2);
+    if (slot.lockT === 0) slot.lockTarget = null;
+    return;
+  }
+  if (slot.lockTarget !== best) {
+    slot.lockTarget = best;
+    slot.lockT = 0;
+  }
+  const before = slot.lockT;
+  slot.lockT += dt;
+  if (before < def.lockS && slot.lockT >= def.lockS) events.push({ type: 'lockOn', id: best });
 }
 
 function fireFlamer(state: GameState, yaw: number, events: SimEvent[]): void {
@@ -245,7 +383,7 @@ function startReload(slot: WeaponSlotState, mult: number, events: SimEvent[], ke
 
 export function combatSystem(state: GameState, input: TickInput, dt: number, events: SimEvent[]): void {
   const m = state.mech;
-  const def = DATA.mechs.workhorse;
+  const def = mdef(state.mech);
 
   // reload timers always tick
   for (const [k, slot] of Object.entries(m.weapons)) tickReload(slot, dt, events, k);
@@ -254,6 +392,19 @@ export function combatSystem(state: GameState, input: TickInput, dt: number, eve
   state.pilot.weapon.cooldownT = Math.max(0, state.pilot.weapon.cooldownT - dt);
 
   const canFight = state.player.mode === 'mech' && !m.destroyed && m.loadout === 'combat' && m.ventT === 0 && m.loadoutSwapT <= 0;
+
+  // minigun spin-up: barrels wind while the trigger is held, wind down otherwise
+  for (const [key, slot] of Object.entries(m.weapons) as ['L' | 'R' | 'S', WeaponSlotState][]) {
+    if (slot.id === null) continue;
+    const wd = wdef(slot.id);
+    if (wd.spinupS === undefined) continue;
+    const held = canFight && (key === 'L' ? input.fireL : key === 'R' ? input.fireR : input.fireS);
+    slot.spinup = held
+      ? Math.min(wd.spinupS, slot.spinup + dt)
+      : Math.max(0, slot.spinup - dt * 2);
+  }
+  missileLockSystem(state, input, dt, canFight, events);
+
   if (canFight) {
     if (input.fireL) tryFire(state, 'L', m.weapons.L, input, events);
     if (input.fireR) tryFire(state, 'R', m.weapons.R, input, events);
@@ -267,6 +418,38 @@ export function combatSystem(state: GameState, input: TickInput, dt: number, eve
     if (input.fireL) tryFirePilot(state, input, events);
     if (input.reload) startReload(state.pilot.weapon, 1, events, 'P');
   }
+
+  // back/utility slot (§5, F key): edge-triggered activation
+  const back = m.back;
+  back.cooldownT = Math.max(0, back.cooldownT - dt);
+  if (back.activeT > 0) {
+    back.activeT = Math.max(0, back.activeT - dt);
+    if (back.activeT === 0) back.shieldHp = 0;
+  }
+  if (canFight && input.fireB && !state.backHeld && back.id !== null) {
+    const bd = wdef(back.id);
+    if (back.id === 'shield_pylon' && back.cooldownT <= 0) {
+      back.activeT = bd.activeS ?? 8;
+      back.shieldHp = bd.bubbleHp ?? 800;
+      back.cooldownT = bd.cooldownS ?? 60;
+      events.push({ type: 'shieldUp', hp: back.shieldHp });
+    } else if (back.id === 'repair_rig' && back.charges > 0) {
+      let worst: MechPartId | null = null;
+      let worstFrac = 1;
+      for (const [k, p] of Object.entries(m.parts)) {
+        if (!p || p.hp <= 0) continue; // destroyed parts are not field-repairable (§4.1)
+        const f = p.hp / p.max;
+        if (f < worstFrac) { worstFrac = f; worst = k as MechPartId; }
+      }
+      if (worst !== null && worstFrac < 1) {
+        const p = m.parts[worst]!;
+        p.hp = Math.min(p.max, p.hp + (bd.repairHp ?? 200));
+        back.charges -= 1;
+        events.push({ type: 'rigRepair', part: worst, charges: back.charges });
+      }
+    }
+  }
+  state.backHeld = input.fireB;
 
   // overload (§4.2): hold 3 s to confirm, 4 s klaxon, then detonation
   if (state.player.mode === 'mech' && !m.destroyed) {
@@ -342,11 +525,27 @@ function projectileSystem(state: GameState, dt: number, events: SimEvent[]): voi
     pr.ttl -= dt;
     const steps = 2; // swept substeps vs fast projectiles
     let alive = pr.ttl > 0;
+    // missile homing: steer toward the locked target
+    if (pr.targetId != null) {
+      const t = state.enemies.find((e) => e.id === pr.targetId && !e.dead);
+      if (t) {
+        const speed = Math.hypot(pr.vx, pr.vz) || 1;
+        const dx = t.pos.x - pr.x, dz = t.pos.z - pr.z;
+        const want = Math.atan2(dx, dz);
+        const cur = Math.atan2(pr.vx, pr.vz);
+        let diff = want - cur;
+        while (diff > Math.PI) diff -= 2 * Math.PI;
+        while (diff < -Math.PI) diff += 2 * Math.PI;
+        const turn = Math.max(-3.4 * dt, Math.min(3.4 * dt, diff));
+        pr.vx = Math.sin(cur + turn) * speed;
+        pr.vz = Math.cos(cur + turn) * speed;
+      }
+    }
     for (let s = 0; s < steps && alive; s++) {
       pr.x += (pr.vx * dt) / steps;
       pr.z += (pr.vz * dt) / steps;
-      if (pr.weapon === 'grenade_pod' || pr.weapon === 'spitter_glob') {
-        const g = pr.weapon === 'grenade_pod' ? (wdef('grenade_pod').arcGravity ?? 22) : DATA.enemies.spitter.globArcGravity;
+      if (pr.weapon === 'grenade_pod' || pr.weapon === 'mortar' || pr.weapon === 'spitter_glob') {
+        const g = pr.weapon === 'spitter_glob' ? DATA.enemies.spitter.globArcGravity : (wdef(pr.weapon).arcGravity ?? 22);
         pr.vy -= (g * dt) / steps;
         pr.y += (pr.vy * dt) / steps;
         if (pr.y <= 0.2) {
@@ -363,7 +562,7 @@ function projectileSystem(state: GameState, dt: number, events: SimEvent[]): voi
       }
     }
     if (alive && pr.ttl > 0) survivors.push(pr);
-    else if (pr.ttl <= 0 && (pr.weapon === 'grenade_pod' || pr.weapon === 'spitter_glob')) impactExplosive(state, pr, events);
+    else if (pr.ttl <= 0 && (pr.weapon === 'grenade_pod' || pr.weapon === 'mortar' || pr.weapon === 'spitter_glob')) impactExplosive(state, pr, events);
   }
   state.projectiles = survivors;
 }
@@ -390,7 +589,7 @@ function hitEnemies(state: GameState, pr: Projectile, events: SimEvent[]): boole
 
 function hitMechOrPilot(state: GameState, pr: Projectile, events: SimEvent[]): boolean {
   const m = state.mech;
-  if (!m.destroyed && Math.hypot(m.pos.x - pr.x, m.pos.z - pr.z) <= DATA.mechs.workhorse.radiusM + 0.4) {
+  if (!m.destroyed && Math.hypot(m.pos.x - pr.x, m.pos.z - pr.z) <= mdef(state.mech).radiusM + 0.4) {
     const parts: MechPartId[] = ['cab', 'lArm', 'rArm', 'lLeg', 'rLeg'];
     damageMechPart(state, parts[Math.floor(rand(state.rng) * parts.length)]!, pr.damage, events);
     return true;
@@ -415,8 +614,8 @@ export function damagePilot(state: GameState, amount: number, events: SimEvent[]
 }
 
 function impactExplosive(state: GameState, pr: Projectile, events: SimEvent[]): void {
-  if (pr.weapon === 'grenade_pod') {
-    const def = wdef('grenade_pod');
+  if (pr.weapon === 'grenade_pod' || pr.weapon === 'mortar') {
+    const def = wdef(pr.weapon);
     events.push({ type: 'explosion', x: pr.x, z: pr.z, r: def.aoeM! });
     for (const e of state.enemies) {
       if (e.dead) continue;
@@ -477,7 +676,7 @@ function droneSystem(state: GameState, input: TickInput, dt: number, events: Sim
   }
   const user = state.player.mode === 'mech' ? state.mech.pos : state.pilot.pos;
   if (Math.hypot(user.x - d.crateX, user.z - d.crateZ) <= eco.ammoDroneCrateRadiusM) {
-    const mult = DATA.mechs.workhorse.ammoReserveMult;
+    const mult = mdef(state.mech).ammoReserveMult;
     for (const slot of Object.values(state.mech.weapons)) {
       if (slot.id !== null) slot.reserve = Math.round(wdef(slot.id).reserve * mult);
     }
@@ -496,8 +695,8 @@ function hazardSystem(state: GameState, dt: number, events: SimEvent[]): void {
     if (pool.t > 0) pools.push(pool);
     const m = state.mech;
     if (!m.destroyed && Math.hypot(m.pos.x - pool.x, m.pos.z - pool.z) <= sp.acidPoolRadiusM) {
-      const legs: MechPartId[] = ['lLeg', 'rLeg'];
-      for (const leg of legs) if (m.parts[leg].hp > 0) damageMechPart(state, leg, (sp.acidPoolDpsMechLegs * dt) / legs.length, events);
+      const legs = legParts(m);
+      for (const leg of legs) if ((m.parts[leg]?.hp ?? 0) > 0) damageMechPart(state, leg, (sp.acidPoolDpsMechLegs * dt) / legs.length, events);
     }
     if (state.player.mode === 'foot' && state.pilot.alive && Math.hypot(state.pilot.pos.x - pool.x, state.pilot.pos.z - pool.z) <= sp.acidPoolRadiusM) {
       damagePilot(state, sp.acidPoolDpsFlesh * dt, events);

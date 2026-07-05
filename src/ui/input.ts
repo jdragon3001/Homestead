@@ -80,6 +80,7 @@ export class InputManager {
     if (btn(6)) i.fireL = true;              // LT
     if (btn(7)) i.fireR = true;              // RT
     if (btn(5)) i.fireS = true;              // RB
+    if (btn(3)) i.fireB = true;              // Y = back/utility
     if (btn(4)) i.aim = true;                // LB hold
     if (btn(0)) { i.interact = true; i.dismount = true; } // A (hold)
     if (btn(2)) i.reload = true;             // X
@@ -116,6 +117,7 @@ export class InputManager {
     i.fireL = i.fireL || this.mouseButtons.has(0);
     i.fireR = i.fireR || this.mouseButtons.has(2);
     i.fireS = i.fireS || this.keys.has('KeyE');
+    i.fireB = i.fireB || this.keys.has('KeyF');
     i.aim = i.aim || this.mouseButtons.has(1) || this.keys.has('KeyC');
     i.reload = i.reload || this.keys.has('KeyR');
     i.interact = i.interact || this.keys.has('KeyG');

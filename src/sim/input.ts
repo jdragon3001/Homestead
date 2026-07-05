@@ -7,6 +7,7 @@ export interface TickInput {
   fireL: boolean;
   fireR: boolean;
   fireS: boolean;
+  fireB: boolean; // back/utility slot (F / pad Y)
   aim: boolean;
   sprint: boolean;
   reload: boolean;
@@ -17,6 +18,7 @@ export interface TickInput {
   callDrone: boolean;
   overloadHeld: boolean;
   vent: boolean;
+  aimDist: number; // meters from shooter to the reticle ground point (mortar arcs)
   commands: SimCommand[]; // discrete UI/debug commands, applied this tick
 }
 
@@ -31,9 +33,9 @@ export type SimCommand =
 export function emptyInput(): TickInput {
   return {
     moveX: 0, moveZ: 0, yaw: 0, pitch: 0,
-    fireL: false, fireR: false, fireS: false,
+    fireL: false, fireR: false, fireS: false, fireB: false,
     aim: false, sprint: false, reload: false, reloadAll: false,
     interact: false, dismount: false, alarm: false, callDrone: false,
-    overloadHeld: false, vent: false, commands: [],
+    overloadHeld: false, vent: false, aimDist: 40, commands: [],
   };
 }

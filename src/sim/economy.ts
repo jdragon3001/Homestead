@@ -13,6 +13,18 @@ export function catalog(): CatalogItem[] {
     { id: 'scatter_cannon', label: 'Scatter Cannon', price: DATA.weapons.scatter_cannon.price },
     { id: 'flamer', label: 'Flamer', price: DATA.weapons.flamer.price },
     { id: 'grenade_pod', label: 'Grenade Pod', price: DATA.weapons.grenade_pod.price },
+    { id: 'minigun', label: 'Minigun', price: DATA.weapons.minigun.price },
+    { id: 'ripper_saw', label: 'Ripper Saw', price: DATA.weapons.ripper_saw.price },
+    { id: 'missile_rack', label: 'Missile Rack', price: DATA.weapons.missile_rack.price },
+    { id: 'mortar', label: 'Mortar Tube (heavy shoulder)', price: DATA.weapons.mortar.price },
+    { id: 'railgun', label: 'Railgun (Jackknife only)', price: DATA.weapons.railgun.price },
+    { id: 'ammo_cache', label: 'Ammo Cache (back)', price: DATA.weapons.ammo_cache.price },
+    { id: 'shield_pylon', label: 'Shield Pylon (back)', price: DATA.weapons.shield_pylon.price },
+    { id: 'repair_rig', label: 'Repair Rig (back)', price: DATA.weapons.repair_rig.price },
+    { id: 'floodlights', label: 'Floodlights (back)', price: DATA.weapons.floodlights.price },
+    { id: 'chassis_longstride', label: 'Longstride chassis', price: DATA.mechs.longstride.price },
+    { id: 'chassis_widow', label: 'Widow chassis', price: DATA.mechs.widow.price },
+    { id: 'chassis_jackknife', label: 'Jackknife chassis', price: DATA.mechs.jackknife.price },
     { id: 'calf', label: 'Calf', price: eco.calfPrice },
     { id: 'seed_quickroot', label: 'Quickroot seed (1 plot)', price: eco.seedPrices.quickroot },
     { id: 'seed_dome_wheat', label: 'Dome Wheat seed (1 plot)', price: eco.seedPrices.dome_wheat },
@@ -40,6 +52,9 @@ export function freighterArrive(state: GameState, events: SimEvent[]): void {
     } else if (itemId.startsWith('seed_')) {
       // seeds are consumed by the plant command; track as owned "seed credits"
       state.granary[`__${itemId}`] = (state.granary[`__${itemId}`] ?? 0) + 1;
+    } else if (itemId.startsWith('chassis_')) {
+      const chassis = itemId.slice('chassis_'.length);
+      if (!state.ownedChassis.includes(chassis)) state.ownedChassis.push(chassis);
     } else {
       if (!state.ownedWeapons.includes(itemId)) state.ownedWeapons.push(itemId);
     }

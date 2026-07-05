@@ -13,6 +13,7 @@ export class CameraRig {
   shoulderRight = true;
   /** Death-cam: slow orbit around the wreck while the results screen waits. */
   cinematic = false;
+  lastAimDist = 40; // meters to the reticle ground point (mortar input)
   private ray = new THREE.Raycaster();
   private trauma = 0; // screen shake budget (§3.1) fed by combat (P3)
   shakeScale = 1; // user slider (P7 settings)
@@ -42,7 +43,8 @@ export class CameraRig {
     }
     const tx = o.x + dir.x * t;
     const tz = o.z + dir.z * t;
-    if (Math.hypot(tx - p.x, tz - p.z) < 4) return this.yaw; // aiming at own feet: keep camera yaw
+    this.lastAimDist = Math.hypot(tx - p.x, tz - p.z);
+    if (this.lastAimDist < 4) return this.yaw; // aiming at own feet: keep camera yaw
     return Math.atan2(tx - p.x, tz - p.z);
   }
 

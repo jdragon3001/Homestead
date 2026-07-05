@@ -3,11 +3,12 @@ import { DATA } from '../core/data';
 import type { GameState, MechPartId } from './state';
 import type { TickInput } from './input';
 import type { SimEvent } from './events';
-import { clampToDome, isOnRoad, resolveStatics } from './world';
+import { clampToDome, isOnRoad, resolveStatics, nearAnchor } from './world';
+import { mdef, isCrawling } from './state';
 import { reloadAll } from './commands';
 
 export function partDestroyed(s: GameState, id: MechPartId): boolean {
-  return s.mech.parts[id].hp <= 0;
+  return (s.mech.parts[id]?.hp ?? 0) <= 0;
 }
 
 export function legsLost(s: GameState): number {
@@ -15,12 +16,12 @@ export function legsLost(s: GameState): number {
 }
 
 export function mechCrawling(s: GameState): boolean {
-  return legsLost(s) >= 1; // biped: any leg destroyed → crawl (§4.1)
+  return isCrawling(s.mech); // per-chassis rule (§4.1)
 }
 
 export function mechSystem(s: GameState, input: TickInput, dt: number, events: SimEvent[]): void {
-  const def = DATA.mechs.workhorse;
   const m = s.mech;
+  const def = mdef(m);
   if (m.destroyed) {
     if (s.player.mode === 'foot') footSystem(s, input, dt, events);
     return;
@@ -61,11 +62,31 @@ export function mechSystem(s: GameState, input: TickInput, dt: number, events: S
   const canOverdrive = m.ventT === 0 && !mechCrawling(s);
 
   if (s.player.mode === 'mech') {
-    // --- steering: mech faces aim yaw; move vector is camera-relative
-    m.yaw = input.yaw;
+    // --- brace (§5.6): quick interact tap at an anchor toggles the locked stance
+    if (input.interact && !s.player.mounting && nearAnchor(m.pos) && s.player.dismountHoldS < 0.45) {
+      if (!m.bracePressed) {
+        m.braced = !m.braced;
+        events.push({ type: m.braced ? 'braced' : 'unbraced' });
+      }
+      m.bracePressed = true;
+    } else if (!input.interact) {
+      m.bracePressed = false;
+    }
+    if (m.braced && !nearAnchor(m.pos)) m.braced = false;
+
+    // --- steering: mech faces aim yaw (−80% turn rate while braced §5.6)
+    if (m.braced) {
+      let diff = input.yaw - m.yaw;
+      while (diff > Math.PI) diff -= 2 * Math.PI;
+      while (diff < -Math.PI) diff += 2 * Math.PI;
+      const maxTurn = def.turnRateRadS * 0.2 * dt;
+      m.yaw += Math.max(-maxTurn, Math.min(maxTurn, diff));
+    } else {
+      m.yaw = input.yaw;
+    }
     const mag = Math.hypot(input.moveX, input.moveZ);
     m.overdriving = false;
-    if (mag > 0.01 && m.loadoutSwapT <= 0) {
+    if (mag > 0.01 && m.loadoutSwapT <= 0 && !m.braced) {
       const overdrive = input.sprint && canOverdrive;
       m.overdriving = overdrive;
       if (overdrive) {
@@ -77,6 +98,11 @@ export function mechSystem(s: GameState, input: TickInput, dt: number, events: S
         }
       }
       let speed = mechCrawling(s) ? def.crawlSpeed : overdrive ? def.overdriveSpeed : def.walkSpeed;
+      // Widow (§4.1): −25% speed per lost leg until same-side collapse
+      if (def.legs === 4 && !mechCrawling(s)) {
+        const lost = (['lLeg', 'rLeg', 'lLeg2', 'rLeg2'] as const).filter((k) => (m.parts[k]?.hp ?? 1) <= 0).length;
+        speed *= Math.max(0.25, 1 - 0.25 * lost);
+      }
       if (isOnRoad(m.pos.x, m.pos.z)) speed *= def.roadSpeedMult;
       const nx = input.moveX / Math.max(1, mag);
       const nz = input.moveZ / Math.max(1, mag);
@@ -128,7 +154,7 @@ function footSystem(s: GameState, input: TickInput, dt: number, events: SimEvent
   // mount: interact near own mech (spouse cannot pilot in M1 — §16.1 takeover is on-foot only)
   if (input.interact && !s.mech.destroyed && s.controlling === 'pilot') {
     const d = Math.hypot(p.pos.x - s.mech.pos.x, p.pos.z - s.mech.pos.z);
-    if (d < DATA.mechs.workhorse.radiusM + 2) {
+    if (d < mdef(s.mech).radiusM + 2) {
       s.player.mode = 'mech';
       events.push({ type: 'mount' });
       return;
