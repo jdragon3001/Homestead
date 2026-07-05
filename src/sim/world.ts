@@ -88,3 +88,14 @@ export function clampToDome(p: Vec2): void {
     p.z *= f;
   }
 }
+
+/** §13 cosmetic damage: blasts near the homestead scar the barn/farmhouse render state. */
+export function scarBuildings(state: { buildingScars: number }, x: number, z: number): void {
+  const pf = DATA.world.playerFarm;
+  for (const b of [pf.barn, pf.farmhouse]) {
+    if (Math.hypot(b.x - x, b.z - z) < 26) {
+      state.buildingScars += 1;
+      return;
+    }
+  }
+}

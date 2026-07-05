@@ -1,7 +1,7 @@
 // Render root. Reads GameState; never writes it (PRD §1.2).
 import * as THREE from 'three';
 import type { GameState } from '../sim/state';
-import { buildWorld, buildDome } from './worldView';
+import { buildWorld, buildDome, syncWorldDamage } from './worldView';
 import { buildTerrain, terrainHeight } from './terrain';
 import { buildMech, buildPilot, type MechView } from './mechView';
 import { Sky } from './sky';
@@ -230,6 +230,7 @@ export class GameRenderer {
       this.droneMesh.rotation.y = performance.now() / 300;
     }
     this.farmView.sync(state);
+    syncWorldDamage(state);
     // neighbor mechs (§10)
     for (const a of state.allies) {
       let v = this.allyViews.get(a.id);

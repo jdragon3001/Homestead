@@ -275,7 +275,8 @@ export interface GameState {
   prerolledPlan: NightPlan | null;   // next-night plan, rolled early so T3/T4 can forecast it
   // --- G8 meta (§12)
   metaUnlocked: string[];  // global-tree node ids, snapshotted at newRun
-  mechSkills: string[];    // in-run chassis minitree purchases (reset each run) // neighbor family members in the player bunker (§10.3 food headcount)
+  mechSkills: string[];    // in-run chassis minitree purchases (reset each run)
+  buildingScars: number;   // cosmetic damage accumulator for barn/farmhouse (§13) // neighbor family members in the player bunker (§10.3 food headcount)
   ownedWeapons: string[];
   ownedChassis: string[];
   pendingOrders: string[]; // delivered next freighter (§10 "delayed gratification is sacred")
@@ -451,6 +452,7 @@ export function createRun(seed: string, knobs: Knobs, rng: RngState, startCredit
     prerolledPlan: null,
     metaUnlocked: [],
     mechSkills: [],
+    buildingScars: 0,
     ownedWeapons: ['autocannon'],
     ownedChassis: ['workhorse'],
     pendingOrders: [],

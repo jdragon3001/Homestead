@@ -7,6 +7,7 @@ import type { TickInput } from './input';
 import type { SimEvent } from './events';
 import { metaMod, metaAdd, skillMod } from './meta';
 import { mechCrawling } from './mech';
+import { clampToDome, scarBuildings } from './world';
 import { damageAllyPart } from './allies';
 
 type ArmKey = 'L' | 'R' | 'S';
@@ -39,7 +40,7 @@ function rollHitPart(state: GameState, e: EnemyState, aiming: boolean, legBias: 
 
 interface PlatedDef { plates?: number; plateHp?: number; plateReduction?: number; headplateCritMult?: number; mouthCritMult?: number; eggSac?: boolean; buriedDamageMult?: number }
 
-export function damageEnemy(state: GameState, e: EnemyState, amount: number, part: 'body' | 'leg' | 'sac', events: SimEvent[], opts: { fromMech?: boolean; byPlayer?: boolean; hitStopMs?: number } = {}): void {
+export function damageEnemy(state: GameState, e: EnemyState, amount: number, part: 'body' | 'leg' | 'sac', events: SimEvent[], opts: { fromMech?: boolean; byPlayer?: boolean; hitStopMs?: number; kbX?: number; kbZ?: number } = {}): void {
   if (e.dead) return;
   const def = DATA.enemies[e.kind as keyof typeof DATA.enemies];
   const byPlayer = opts.byPlayer ?? opts.fromMech === true;
@@ -100,6 +101,16 @@ export function damageEnemy(state: GameState, e: EnemyState, amount: number, par
     e.reevalT = DATA.world.goalWeights.aggroS;
   }
   if (opts.hitStopMs) events.push({ type: 'hitStop', ms: opts.hitStopMs });
+
+  // impact knockback (§13 feel): kills shove the corpse hard, heavy hits nudge (deterministic, no rng)
+  if (opts.kbX !== undefined && opts.kbZ !== undefined && e.kind !== 'big_one' && e.kind !== 'broodmother') {
+    const kb = e.hp <= 0 ? 2.0 : amount >= 120 ? 0.6 : 0;
+    if (kb > 0) {
+      e.pos.x += opts.kbX * kb;
+      e.pos.z += opts.kbZ * kb;
+      clampToDome(e.pos);
+    }
+  }
 
   if (e.hp <= 0) {
     e.dead = true;
@@ -603,7 +614,8 @@ function hitEnemies(state: GameState, pr: Projectile, events: SimEvent[]): boole
     if (Math.hypot(e.pos.x - pr.x, e.pos.z - pr.z) <= def.radiusM + 0.4) {
       const w = wdef(pr.weapon);
       const part = rollHitPart(state, e, false, pr.weapon === 'scatter_cannon' ? 1.8 : 1);
-      damageEnemy(state, e, pr.damage, part, events, { fromMech: pr.arm !== null, byPlayer: pr.byAlly !== true, hitStopMs: pr.byAlly === true ? 0 : (w?.hitStopMs ?? 0) });
+      const kl = Math.hypot(pr.vx, pr.vz) || 1;
+      damageEnemy(state, e, pr.damage, part, events, { fromMech: pr.arm !== null, byPlayer: pr.byAlly !== true, hitStopMs: pr.byAlly === true ? 0 : (w?.hitStopMs ?? 0), kbX: pr.vx / kl, kbZ: pr.vz / kl });
       // knockback pushes light vermin
       if (w && w.knockback > 0) {
         const len = Math.hypot(pr.vx, pr.vz) || 1;
@@ -643,6 +655,7 @@ export function damagePilot(state: GameState, amount: number, events: SimEvent[]
 }
 
 function impactExplosive(state: GameState, pr: Projectile, events: SimEvent[]): void {
+  scarBuildings(state, pr.x, pr.z); // §13 cosmetic building damage
   if (pr.weapon === 'grenade_pod' || pr.weapon === 'mortar') {
     const def = wdef(pr.weapon);
     events.push({ type: 'explosion', x: pr.x, z: pr.z, r: def.aoeM! });
@@ -654,7 +667,8 @@ function impactExplosive(state: GameState, pr: Projectile, events: SimEvent[]): 
         const buried = e.burrow === 'under' || e.burrow === 'tremor';
         const mult = buried ? (DATA.enemies.burrower.buriedDamageMult ?? 0.5) : 1;
         const part = buried ? 'body' : rollHitPart(state, e, false, 1.4);
-        damageEnemy(state, e, def.damage! * mult, part, events, { fromMech: true, hitStopMs: buried ? 0 : def.hitStopMs });
+        const rl = d || 1; // radial shove away from the blast
+        damageEnemy(state, e, def.damage! * mult, part, events, { fromMech: true, hitStopMs: buried ? 0 : def.hitStopMs, kbX: (e.pos.x - pr.x) / rl, kbZ: (e.pos.z - pr.z) / rl });
       }
     }
     // friendly fire on own mech

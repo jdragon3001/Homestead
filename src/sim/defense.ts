@@ -8,6 +8,7 @@ import { damageAllyPart } from './allies';
 import { damageMechPart } from './combat';
 import { effectiveSensorTier } from './people';
 import { itemUnlocked } from './meta';
+import { scarBuildings } from './world';
 
 const eco = DATA.economy;
 
@@ -20,6 +21,8 @@ export function defenseSystem(state: GameState, dt: number, events: SimEvent[]):
       state.siloTarget = null;
       state.siloDeployT = 0;
       events.push({ type: 'siloImpact', x, z, r: eco.siloShellAoeM });
+      scarBuildings(state, x, z);
+      scarBuildings(state, x, z); // silo shells scar twice — they're 4000-damage artillery
       for (const e of state.enemies) {
         if (e.dead) continue;
         if (Math.hypot(e.pos.x - x, e.pos.z - z) <= eco.siloShellAoeM) {

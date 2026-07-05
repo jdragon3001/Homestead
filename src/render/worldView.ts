@@ -76,9 +76,17 @@ function farmCompound(g: THREE.Group, fx: number, fz: number, interactive: boole
   const railMat = texToon(0x9a7b4f, plank, [8, 0.5]);
   for (const [w, d, ox, oz] of [[fw, 0.3, 0, -fh / 2], [fw, 0.3, 0, fh / 2], [0.3, fh, -fw / 2, 0], [0.3, fh, fw / 2, 0]] as const) {
     for (const ry of [0.55, 1.15]) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(w, 0.22, d), railMat);
-      rail.position.set(fx + 55 + ox, ry, fz - 25 + oz);
-      fence.add(rail);
+      // split long rails into 5m breakable pieces (§13 fences break)
+      const horizontal = w > d;
+      const segLen = 5;
+      const count = Math.max(1, Math.round((horizontal ? w : d) / segLen));
+      for (let si = 0; si < count; si++) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(horizontal ? segLen - 0.2 : 0.22, 0.22, horizontal ? 0.22 : segLen - 0.2), railMat);
+        const off = (si + 0.5) * segLen - (horizontal ? w : d) / 2;
+        rail.position.set(fx + 55 + ox + (horizontal ? off : 0), ry, fz - 25 + oz + (horizontal ? 0 : off));
+        fence.add(rail);
+        fencePieces.push({ mesh: rail, x: rail.position.x, z: rail.position.z, broken: false });
+      }
     }
   }
   const postGeo = new THREE.BoxGeometry(0.34, 1.6, 0.34);
@@ -98,6 +106,25 @@ function farmCompound(g: THREE.Group, fx: number, fz: number, interactive: boole
     g.add(bale);
   }
   for (const o of [house, roof, barn, barnRoof, silo]) o.userData['camCollider'] = true;
+  // §13: boarded-up damage dressing (hidden until buildingScars ≥ 5)
+  const boardMat = texToon(0x8a6a42, plank, [2, 0.4]);
+  const mkBoards = (bx: number, by: number, bz: number, wSpan: number): THREE.Group => {
+    const grp = new THREE.Group();
+    for (let i = 0; i < 3; i++) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(wSpan * 0.42, 0.5, 0.18), boardMat);
+      b.position.set(bx + (i - 1) * wSpan * 0.22, by + (i % 2) * 1.4, bz);
+      b.rotation.z = (i - 1) * 0.35;
+      grp.add(b);
+    }
+    grp.visible = false;
+    return grp;
+  };
+  if (interactive) { // §13 scars track the PLAYER homestead only
+    const houseBoards = mkBoards(fx + 10, 3.4, fz + 21.2, 8);
+    const barnBoards = mkBoards(fx - 40, 4.2, fz + 7.15, 10);
+    g.add(houseBoards, barnBoards);
+    scarables.push({ mesh: house, boards: houseBoards }, { mesh: barn, boards: barnBoards });
+  }
   g.add(house, roof, porch, barn, barnRoof, doorFrame, doorDark, trimX, trimX2, silo, cap, hatch, stripe, fence);
 
   // anchor points (§2.2): scarecrow + 3 heavy posts per farm — brace spots for G4
@@ -223,7 +250,45 @@ function scatterProps(g: THREE.Group): void {
   }
 }
 
+// --- §13 destructibles registry (render-only cosmetic state, rebuilt with the scene)
+export interface FencePiece { mesh: THREE.Mesh; x: number; z: number; broken: boolean }
+export const fencePieces: FencePiece[] = [];
+export const scarables: { mesh: THREE.Mesh; boards: THREE.Group }[] = [];
+
+/** Cosmetic world damage: vermin smash fence pieces they touch; buildings darken + get
+ *  boarded up as state.buildingScars accrues (§13 damage-decal tier). */
+export function syncWorldDamage(state: { enemies: { pos: { x: number; z: number }; dead: boolean; flying: boolean; burrow: string }[]; buildingScars: number }): void {
+  for (const fp of fencePieces) {
+    if (fp.broken) continue;
+    for (const e of state.enemies) {
+      if (e.dead || e.flying || e.burrow === 'under' || e.burrow === 'tremor') continue;
+      const dx = e.pos.x - fp.x, dz = e.pos.z - fp.z;
+      if (dx * dx + dz * dz < 1.8 * 1.8) {
+        fp.broken = true;
+        // tip the piece over deterministically by position hash
+        const h = Math.sin(fp.x * 12.9898 + fp.z * 78.233) * 43758.5453;
+        const r = h - Math.floor(h);
+        fp.mesh.rotation.x += 0.9 + r * 0.8;
+        fp.mesh.rotation.z += (r - 0.5) * 0.7;
+        fp.mesh.position.y = 0.12;
+        break;
+      }
+    }
+  }
+  const scars = state.buildingScars;
+  for (const sc of scarables) {
+    const mat = sc.mesh.material as THREE.MeshToonMaterial;
+    const base = (mat.userData['base'] as THREE.Color | undefined) ?? (mat.userData['base'] = mat.color.clone()) as THREE.Color;
+    const k = Math.min(1, scars / 25);
+    mat.color.copy(base).multiplyScalar(1 - k * 0.4);
+    sc.boards.visible = scars >= 5;
+    if (scars >= 15) sc.boards.scale.setScalar(1.35); // more boards era
+  }
+}
+
 export function buildWorld(): THREE.Group {
+  fencePieces.length = 0;
+  scarables.length = 0;
   const g = new THREE.Group();
 
   // dirt roads (textured strips draped just above the flattened terrain)

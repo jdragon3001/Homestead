@@ -33,6 +33,7 @@ export function deserializeState(json: string): GameState {
   s.prerolledPlan ??= null;
   s.metaUnlocked ??= [];
   s.mechSkills ??= [];
+  s.buildingScars ??= 0;
   for (const e of s.enemies) { e.plateHp ??= []; e.burrow ??= 'none'; e.flying ??= false; e.carryId ??= -1; }
   s.backHeld ??= false;
   s.ownedChassis ??= ['workhorse'];
