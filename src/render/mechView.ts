@@ -16,11 +16,11 @@ export interface MechView {
 }
 
 // per-chassis silhouette knobs (§4 roster)
-const CHASSIS_LOOK: Record<string, { hull: number; dark: number; hipY: number; legScaleY: number; cabW: number; cabH: number; legPairs: number; cabY: number }> = {
-  workhorse:  { hull: 0xc7873c, dark: 0x5a4632, hipY: 3.05, legScaleY: 1.0,  cabW: 3.6, cabH: 2.6, legPairs: 1, cabY: 4.6 },
-  longstride: { hull: 0x9ab04f, dark: 0x4f5a38, hipY: 4.3,  legScaleY: 1.42, cabW: 2.9, cabH: 2.2, legPairs: 1, cabY: 5.7 },
-  widow:      { hull: 0x5f7a8e, dark: 0x3a4a56, hipY: 2.5,  legScaleY: 0.82, cabW: 4.6, cabH: 2.1, legPairs: 2, cabY: 3.9 },
-  jackknife:  { hull: 0xa8524a, dark: 0x54383a, hipY: 3.2,  legScaleY: 1.05, cabW: 2.7, cabH: 2.4, legPairs: 1, cabY: 4.7 },
+const CHASSIS_LOOK: Record<string, { hull: number; dark: number; accent: number; hipY: number; legScaleY: number; cabW: number; cabH: number; legPairs: number; cabY: number }> = {
+  workhorse:  { hull: 0xc7873c, dark: 0x5a4632, accent: 0xd8b04a, hipY: 3.05, legScaleY: 1.0,  cabW: 3.6, cabH: 2.6, legPairs: 1, cabY: 4.6 },
+  longstride: { hull: 0x9ab04f, dark: 0x4f5a38, accent: 0xd8e0a0, hipY: 4.3,  legScaleY: 1.42, cabW: 2.9, cabH: 2.2, legPairs: 1, cabY: 5.7 },
+  widow:      { hull: 0x5f7a8e, dark: 0x3a4a56, accent: 0x9fd0e0, hipY: 2.5,  legScaleY: 0.82, cabW: 4.6, cabH: 2.1, legPairs: 2, cabY: 3.9 },
+  jackknife:  { hull: 0xa8524a, dark: 0x54383a, accent: 0xe8a060, hipY: 3.2,  legScaleY: 1.05, cabW: 2.7, cabH: 2.4, legPairs: 1, cabY: 4.7 },
 };
 
 function plate(w: number, h: number, d: number, color: number): THREE.Mesh {
@@ -61,9 +61,22 @@ export function buildMech(chassis = 'workhorse'): MechView {
       piston.rotation.x = 0.28;
       const cleat = plate(1.3, 0.16, 0.3, 0x2d2d2d);
       cleat.position.set(0, -1.55 * look.legScaleY, 1.1);
-      knee.add(shin, foot, cleat);
+      // sculpt: hip axle, knee cap disc, shin guard, calf block, toe split
+      const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 1.5, 8), toon(0x6a6f74));
+      axle.rotation.z = Math.PI / 2;
+      const kneeCap = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.95, 8), toon(look.accent));
+      kneeCap.rotation.z = Math.PI / 2;
+      kneeCap.position.set(0, 0.05, 0.25);
+      const shinGuard = plate(0.95, 1.5 * look.legScaleY, 0.22, look.hull);
+      shinGuard.position.set(0, -0.6 * look.legScaleY, 0.78);
+      shinGuard.rotation.x = -0.08;
+      const calf = plate(0.7, 1.0 * look.legScaleY, 0.5, 0x4a4a4e);
+      calf.position.set(0, -0.5 * look.legScaleY, -0.75);
+      const toe = plate(1.34, 0.28, 0.7, 0x3a3a3e);
+      toe.position.set(0, -1.46 * look.legScaleY, 1.35);
+      knee.add(shin, foot, cleat, kneeCap, shinGuard, calf, toe);
       knees.push(knee);
-      leg.add(hip, thigh, piston, knee);
+      leg.add(hip, thigh, piston, axle, knee);
       legGroups[key] = leg;
       root.add(leg);
     }
@@ -76,10 +89,69 @@ export function buildMech(chassis = 'workhorse'): MechView {
   chest.position.y = look.cabY;
   const belly = plate(look.cabW * 0.72, 1.0, 2.2, dark);
   belly.position.y = look.cabY - 1.4;
+  // layered front armor: overlay slab + accent trim edge (welded-plate silhouette)
+  const chestPlate = plate(look.cabW * 0.86, look.cabH * 0.62, 0.26, 0x000000);
+  (chestPlate.material as THREE.MeshToonMaterial).color.setHex(hull).multiplyScalar(0.82);
+  chestPlate.position.set(0, look.cabY - 0.45, 1.38);
+  const trimEdge = plate(look.cabW * 0.9, 0.16, 0.3, look.accent);
+  trimEdge.position.set(0, look.cabY - 1.05 + look.cabH * 0.31, 1.4);
+  // cockpit: framed glass + dark interior + seat silhouette behind it
   const window = new THREE.Mesh(new THREE.BoxGeometry(look.cabW * 0.55, 1.0, 0.2), new THREE.MeshBasicMaterial({ color: 0x8fd8e8 }));
   window.position.set(0, look.cabY + 0.3, 1.35);
+  const winFrame = plate(look.cabW * 0.63, 1.2, 0.1, 0x2e2e32);
+  winFrame.position.set(0, look.cabY + 0.3, 1.32);
+  const cockpitBack = plate(look.cabW * 0.5, 0.92, 0.1, 0x14181c);
+  cockpitBack.position.set(0, look.cabY + 0.3, 1.15);
+  const seat = plate(0.5, 0.6, 0.12, 0x2a3038);
+  seat.position.set(0, look.cabY + 0.15, 1.22);
   const cap = plate(look.cabW * 0.78, 0.6, 2.0, dark);
   cap.position.y = look.cabY + 1.5;
+  // collar ring + pelvis drum tie the cab to the legs
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(look.cabW * 0.32, look.cabW * 0.38, 0.5, 10), toon(0x55585c));
+  collar.position.y = look.cabY - 2.05;
+  const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, look.legPairs === 2 ? 3.4 : 2.6, 8), toon(0x4a4e52));
+  pelvis.rotation.z = Math.PI / 2;
+  pelvis.position.y = look.hipY;
+  root.add(pelvis);
+  // side skirt plates
+  for (const sk of [-1, 1]) {
+    const skirt = plate(0.24, look.cabH * 0.7, 2.2, dark);
+    skirt.position.set(sk * (look.cabW / 2 + 0.13), look.cabY - 0.2, -0.1);
+    cab.add(skirt);
+  }
+  // workhorse roll cage; longstride sensor mast; jackknife blade wedge (identity)
+  if (chassis === 'workhorse') {
+    for (const cx of [-1, 1]) {
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 2.6, 6), toon(0x3a3f44));
+      bar.position.set(cx * look.cabW * 0.3, look.cabY + 2.05, 0.4);
+      bar.rotation.x = Math.PI / 2 - 0.5;
+      cab.add(bar);
+    }
+    const barTop = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, look.cabW * 0.6, 6), toon(0x3a3f44));
+    barTop.rotation.z = Math.PI / 2;
+    barTop.position.set(0, look.cabY + 2.5, 0.9);
+    cab.add(barTop);
+  } else if (chassis === 'longstride') {
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 3.2, 5), toon(0x2d2d2d));
+    mast.position.set(-look.cabW / 2 + 0.25, look.cabY + 2.9, -0.4);
+    const dish = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), toon(0xc9cfd4));
+    dish.position.set(-look.cabW / 2 + 0.25, look.cabY + 4.4, -0.4);
+    dish.rotation.x = 0.6;
+    cab.add(mast, dish);
+  } else if (chassis === 'jackknife') {
+    const wedge = new THREE.Mesh(new THREE.ConeGeometry(look.cabW * 0.4, 1.2, 4), toon(look.accent));
+    wedge.rotation.x = Math.PI / 2;
+    wedge.rotation.y = Math.PI / 4;
+    wedge.position.set(0, look.cabY - 1.2, 1.7);
+    cab.add(wedge);
+  } else if (chassis === 'widow') {
+    // sensor eye cluster
+    for (let e = 0; e < 4; e++) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 5), new THREE.MeshBasicMaterial({ color: 0xffd060 }));
+      eye.position.set((e - 1.5) * 0.42, look.cabY + 0.95, 1.36);
+      cab.add(eye);
+    }
+  }
   const dy = look.cabY - 4.6; // vertical offset vs the Workhorse reference layout
   const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 1.6, 6), toon(0x3d3d3d));
   exhaust.position.set(-1.4, 6.6 + dy, -0.8);
@@ -110,7 +182,7 @@ export function buildMech(chassis = 'workhorse'): MechView {
   seam2.position.set(0, look.cabY - 0.75, 1.31);
   const hitch = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.09, 6, 10), toon(0x555555));
   hitch.position.set(0, look.cabY - 1.6, -1.5);
-  cab.add(chest, belly, window, cap, exhaust, exhaust2, patch1, patch2, antenna, antennaTip, beacon, seam1, seam2, hitch, ...vents);
+  cab.add(chest, belly, chestPlate, trimEdge, window, winFrame, cockpitBack, seat, collar, cap, exhaust, exhaust2, patch1, patch2, antenna, antennaTip, beacon, seam1, seam2, hitch, ...vents);
   root.add(cab);
 
   const lArm = new THREE.Group();
@@ -121,13 +193,28 @@ export function buildMech(chassis = 'workhorse'): MechView {
     const armX = look.cabW / 2 + 0.7;
     const shoulder = plate(1.3, 1.3, 1.5, dark);
     shoulder.position.set(side * armX, 5.4 + dy, 0);
+    // pauldron overlay + accent stripe + ball joint + elbow ring
+    const pauldron = plate(1.5, 0.55, 1.7, look.hull);
+    pauldron.position.set(side * armX, 6.05 + dy, 0);
+    const stripe = plate(1.54, 0.14, 1.74, look.accent);
+    stripe.position.set(side * armX, 5.78 + dy, 0);
+    const joint = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 6), toon(0x55585c));
+    joint.position.set(side * (armX - 0.75), 5.35 + dy, 0);
     const limb = plate(0.9, 0.9, 2.6, hull);
     limb.position.set(side * armX, 4.7 + dy, 0.6);
+    const elbow = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1.0, 8), toon(0x4a4e52));
+    elbow.rotation.z = Math.PI / 2;
+    elbow.position.set(side * armX, 4.7 + dy, -0.35);
+    const knuckle = plate(1.0, 1.0, 0.4, dark);
+    knuckle.position.set(side * armX, 4.7 + dy, 1.95);
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 1.8, 8), toon(0x3d3d3d));
     barrel.rotation.x = Math.PI / 2;
     barrel.position.set(side * armX, 4.7 + dy, 2.3);
     barrel.name = 'barrel';
-    inner.add(shoulder, limb, barrel);
+    const brake = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.35, 8), toon(0x2a2a2e));
+    brake.rotation.x = Math.PI / 2;
+    brake.position.set(side * armX, 4.7 + dy, 3.05);
+    inner.add(shoulder, pauldron, stripe, joint, limb, elbow, knuckle, barrel, brake);
     arm.add(inner);
     armInner[key] = inner;
     root.add(arm);
