@@ -67,7 +67,9 @@ function swapInScatter(
       models.forEach(({ geo, map }, vi) => {
         const list = per[vi]!;
         if (list.length === 0) return;
-        const mesh = new THREE.InstancedMesh(geo, new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp(), vertexColors: true, map }), list.length);
+        const smat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp(), vertexColors: true, map });
+        (smat as unknown as { flatShading: boolean }).flatShading = true; // faceted, not smooth — matches the voxel look
+        const mesh = new THREE.InstancedMesh(geo, smat, list.length);
         mesh.castShadow = opts.castShadow ?? true;
         mesh.receiveShadow = true;
         list.forEach((p, i) => {
@@ -466,9 +468,9 @@ function scatterProps(g: THREE.Group): void {
     const rr = placed < 110 ? R - 120 - prnd() * 60 : 120 + prnd() * (R - 200);
     const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
     if (!clearOf(x, z, 130) || !roadClear(x, z)) continue;
-    const s = 0.65 + prnd() * 1.05;
+    const s = 0.8 + prnd() * 0.45; // tight range: no mech-dwarfing 20m outliers
     m4.makeRotationY(prnd() * Math.PI * 2);
-    m4.scale(new THREE.Vector3(s, s * (0.85 + prnd() * 0.4), s));
+    m4.scale(new THREE.Vector3(s, s * (0.9 + prnd() * 0.2), s));
     m4.setPosition(x, terrainHeight(x, z), z);
     trunks.setMatrixAt(placed, m4);
     can1.setMatrixAt(placed, m4);

@@ -40,7 +40,7 @@ export class Sky {
     // cool rim/back light opposite the sun — pops silhouettes, no shadow cost
     this.rim = new THREE.DirectionalLight(0xa8c8ff, 0.55);
     scene.add(this.sun, this.sun.target, this.ambient, this.rim, this.rim.target);
-    scene.fog = new THREE.Fog(this.dayFog.clone(), 600, 2600); // thin, distance-only haze
+    scene.fog = new THREE.Fog(this.dayFog.clone(), 300, 1400); // haze the dome-edge treeline (R=590) into the horizon
 
     // gradient skydome (outside the energy dome)
     this.domeMat = new THREE.ShaderMaterial({

@@ -3,8 +3,6 @@
 import * as THREE from 'three';
 import { DATA } from '../core/data';
 import { roads } from '../sim/world';
-import { toonRamp } from './toon';
-import { grassTexture } from './textures';
 
 const W = DATA.world;
 const R = W.domeRadiusM;
@@ -97,7 +95,8 @@ export function buildTerrain(): THREE.Mesh {
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
-  const mat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp(), map: grassTexture() });
+  // smooth diffuse ground: no cel banding, no facets → natural rolling field under the toon props
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
   mesh.name = 'terrain';

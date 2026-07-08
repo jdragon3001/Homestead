@@ -25,23 +25,27 @@ describe('save/load integrity', () => {
     expect(hashState(b)).toBe(hashState(a));
   });
 
-  it('IndexedDB roundtrip via SaveManager (dawn + dusk + resume rule)', async () => {
+  it('live autosave mid-night resumes to the exact spot, not the dusk restart', async () => {
     const kv = new IdbKV(indexedDB);
-    const mgr = new SaveManager(kv);
+    const mgr = new SaveManager(kv, 'live-test');
     const s = newRun('save-idb');
     // run to dusk (plan rolled), dusk-save
     const dusk = Math.round((DATA.time.dayLengthS - DATA.time.duskLengthS + 1) / TICK_DT);
     for (let t = 0; t < dusk; t++) simulate(s, emptyInput());
-    expect(s.nightPlan).not.toBeNull();
     await mgr.saveDusk(s);
     const duskHash = hashState(s);
-    // keep playing into night, then "quit" → resume must return the dusk snapshot (criterion 6)
+    // play into the night, autosave, then "quit" → resume must return THIS night moment
     for (let t = 0; t < 60 * 200; t++) simulate(s, emptyInput());
     expect(s.time.phase).toBe('night');
+    await mgr.saveLive(s);
+    const nightHash = hashState(s);
     const resumed = await mgr.loadResume();
     expect(resumed).toBeDefined();
-    expect(hashState(resumed!)).toBe(duskHash);
-    expect(resumed!.nightPlan).toEqual(s.nightPlan); // identical forecast
+    expect(hashState(resumed!)).toBe(nightHash);
+    expect(hashState(resumed!)).not.toBe(duskHash);
+    // game over drops the live slot so a dead run isn't offered back
+    await mgr.clearLive();
+    expect(await mgr.loadResume()).toBeUndefined();
   });
 
   it('rejects corrupt saves', () => {

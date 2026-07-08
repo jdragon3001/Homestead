@@ -100,18 +100,24 @@ export class SaveManager {
     await this.kv.set(this.k('dusk'), serializeState(state));
     await this.kv.set(this.k('latest'), 'dusk');
   }
+  /** Continuous autosave: exact live snapshot so a mid-run quit resumes where you stopped. */
+  async saveLive(state: GameState): Promise<void> {
+    await this.kv.set(this.k('live'), serializeState(state));
+    await this.kv.set(this.k('latest'), 'live');
+  }
+  /** Drop the live slot (e.g. on game over) so a dead run isn't offered as a resume. */
+  async clearLive(): Promise<void> {
+    await this.kv.del(this.k('live'));
+  }
   async load(slot: string): Promise<GameState | undefined> {
     const json = await this.kv.get(this.k(slot));
     return json === undefined ? undefined : deserializeState(json);
   }
-  /** Resume rule (§11.5): mid-night quit → that night's dusk save. Otherwise latest. */
+  /** Resume exactly where the player left off (latest write: live autosave, else dusk/dawn). */
   async loadResume(): Promise<GameState | undefined> {
     const latest = await this.kv.get(this.k('latest'));
     if (latest === undefined) return undefined;
-    const state = await this.load(latest);
-    if (state === undefined) return undefined;
-    if (state.time.phase === 'night') return this.load('dusk');
-    return state;
+    return this.load(latest);
   }
   async saveMeta(xpBank: number, unlocked?: string[]): Promise<void> {
     const prev = await this.loadMeta();

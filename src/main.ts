@@ -320,6 +320,7 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
             if (!over) {
               over = true;
               void saves.saveMeta(state.xpBank);
+              void saves.clearLive(); // dead run: don't offer it as a resume
               // death-cam beat: slow orbit before the results land
               gfx.rig.cinematic = true;
               const payload = e as unknown as ResultsPayload;
@@ -376,12 +377,22 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
   });
   input.uiCapture = menusOpen; // menus own the cursor + suppress fire/movement while open
 
+  // continuous autosave: exact snapshot every few seconds + on tab hide/close, so quitting
+  // mid-day or mid-night resumes right where you stopped. gated until any resume load lands
+  // (so we don't clobber the live slot with the fresh newRun) and off once the run is over.
+  let resumeReady = !cfg.resume;
+  const autosave = () => { if (resumeReady && !over && !state.gameOver) void saves.saveLive(state); };
+  setInterval(autosave, 5000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autosave(); });
+  window.addEventListener('pagehide', autosave);
+
   if (cfg.resume) {
     void saves.loadResume().then((s) => {
       if (s) {
         state = s;
-        hud.say('Resumed from the last dusk. Same forecast, same night.');
+        hud.say('Resumed right where you left off.');
       }
+      resumeReady = true;
     });
   }
 

@@ -10,11 +10,11 @@ const EdgeCompositeShader = new THREE.ShaderMaterial({
     tDepth: { value: null },
     tBloom: { value: null },
     tAO: { value: null },
-    bloomStrength: { value: 0.85 },
+    bloomStrength: { value: 0.55 },
     resolution: { value: new THREE.Vector2(1, 1) },
     cameraNear: { value: 0.1 },
     cameraFar: { value: 2000 },
-    outlineColor: { value: new THREE.Color(0x101418) },
+    outlineColor: { value: new THREE.Color(0x2b3526) },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -46,10 +46,11 @@ const EdgeCompositeShader = new THREE.ShaderMaterial({
               + abs(linDepth(vUv + vec2(px.x, 0.0)) - c)
               + abs(linDepth(vUv - vec2(px.x, 0.0)) - c);
       float scale = 0.15 + c * 3.0; // relax with distance so far terrain doesn't shimmer
-      float edge = smoothstep(0.0009 * scale, 0.0036 * scale, g);
+      // only strong depth breaks get inked, thinner → soft accent, not a cardboard rim
+      float edge = smoothstep(0.0020 * scale, 0.0075 * scale, g);
       vec4 base = texture2D(tDiffuse, vUv);
       base.rgb *= texture2D(tAO, vUv).r; // contact AO grounds objects, kills flat light gaps
-      vec3 col = mix(base.rgb, outlineColor, edge * 0.85);
+      vec3 col = mix(base.rgb, outlineColor, edge * 0.40);
       col += texture2D(tBloom, vUv).rgb * bloomStrength; // additive glow rides over outlines
       gl_FragColor = vec4(col, base.a);
       #include <colorspace_fragment>
@@ -60,7 +61,7 @@ const EdgeCompositeShader = new THREE.ShaderMaterial({
 });
 
 const BrightShader = new THREE.ShaderMaterial({
-  uniforms: { tDiffuse: { value: null }, threshold: { value: 0.82 } },
+  uniforms: { tDiffuse: { value: null }, threshold: { value: 0.9 } },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
     void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
@@ -115,9 +116,9 @@ const SSAOShader = new THREE.ShaderMaterial({
     cameraFar: { value: 2000 },
     projection: { value: new THREE.Matrix4() },
     invProjection: { value: new THREE.Matrix4() },
-    radius: { value: 2.0 },
-    bias: { value: 0.025 },
-    intensity: { value: 1.85 },
+    radius: { value: 1.3 },
+    bias: { value: 0.03 },
+    intensity: { value: 0.85 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
