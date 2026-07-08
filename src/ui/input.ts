@@ -16,6 +16,8 @@ export class InputManager {
   private swapShoulderQueued = false;
   onDebugToggle: (() => void) | null = null;
   pointerLocked = false;
+  /** True while a menu/overlay owns the cursor — suppresses pointer-lock + all game input. */
+  uiCapture: (() => boolean) | null = null;
   sensitivity = 0.0024;
   invertY = false;
   binds: Record<BindAction, string> = { ...DEFAULT_BINDS };
@@ -43,11 +45,14 @@ export class InputManager {
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => { this.keys.clear(); this.mouseButtons.clear(); });
     el.addEventListener('mousedown', (e) => {
-      this.mouseButtons.add(e.button);
+      if (this.uiCapture?.()) return; // a menu owns the cursor: don't grab lock or fire
       if (!this.pointerLocked) {
+        // this click only (re)acquires the lock — swallow it, don't also fire (fixes "click twice")
         // returns a promise in modern Chrome; rejections (iframe/focus edge cases) are non-fatal
         try { (el.requestPointerLock() as unknown as Promise<void>)?.catch?.(() => {}); } catch { /* unsupported */ }
+        return;
       }
+      this.mouseButtons.add(e.button);
     });
     window.addEventListener('mouseup', (e) => this.mouseButtons.delete(e.button));
     window.addEventListener('mousemove', (e) => {
@@ -117,28 +122,33 @@ export class InputManager {
     this.dy = 0;
 
     const i: TickInput = emptyInput();
-    this.mergeGamepad(i);
+    const capturing = this.uiCapture?.() ?? false;
+    if (!capturing) this.mergeGamepad(i); // gamepad also nudges this.yaw/pitch
     i.yaw = this.yaw;
     i.pitch = this.pitch;
-    if (this.bound('moveF')) i.moveZ += 1;
-    if (this.bound('moveB')) i.moveZ -= 1;
-    if (this.bound('moveL')) i.moveX -= 1;
-    if (this.bound('moveR')) i.moveX += 1;
-    i.sprint = i.sprint || this.bound('sprint') || this.keys.has('ShiftRight');
-    i.fireL = i.fireL || this.mouseButtons.has(0);
-    i.fireR = i.fireR || this.mouseButtons.has(2);
-    i.fireS = i.fireS || this.bound('fireS');
-    i.fireB = i.fireB || this.bound('fireB');
-    i.aim = i.aim || this.mouseButtons.has(1) || this.bound('aimKey');
-    i.reload = i.reload || this.bound('reload');
-    i.interact = i.interact || this.bound('interact');
-    i.dismount = i.dismount || this.bound('interact');
-    i.callDrone = i.callDrone || this.bound('callDrone');
-    i.overloadHeld = i.overloadHeld || this.bound('overload');
-    i.vent = i.vent || this.bound('vent');
-    if (this.alarmQueued) {
-      i.alarm = true;
-      this.alarmQueued = false;
+    if (!capturing) {
+      if (this.bound('moveF')) i.moveZ += 1;
+      if (this.bound('moveB')) i.moveZ -= 1;
+      if (this.bound('moveL')) i.moveX -= 1;
+      if (this.bound('moveR')) i.moveX += 1;
+      i.sprint = i.sprint || this.bound('sprint') || this.keys.has('ShiftRight');
+      i.fireL = i.fireL || this.mouseButtons.has(0);
+      i.fireR = i.fireR || this.mouseButtons.has(2);
+      i.fireS = i.fireS || this.bound('fireS');
+      i.fireB = i.fireB || this.bound('fireB');
+      i.aim = i.aim || this.mouseButtons.has(1) || this.bound('aimKey');
+      i.reload = i.reload || this.bound('reload');
+      i.interact = i.interact || this.bound('interact');
+      i.dismount = i.dismount || this.bound('interact');
+      i.callDrone = i.callDrone || this.bound('callDrone');
+      i.overloadHeld = i.overloadHeld || this.bound('overload');
+      i.vent = i.vent || this.bound('vent');
+      if (this.alarmQueued) {
+        i.alarm = true;
+        this.alarmQueued = false;
+      }
+    } else {
+      this.alarmQueued = false; // drop stale taps buffered while the menu was up
     }
     i.commands = this.pendingCommands;
     this.pendingCommands = [];

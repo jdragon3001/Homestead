@@ -127,6 +127,10 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
     if (e.code === 'KeyM' && !e.repeat) tacmap.toggle();
   });
   const otherUiOpen = () => suite.open || menu.visible || wheel.visible || settingsPanel.isOpen() || tacmap.open || tutorial.open;
+  // every overlay that should own the cursor + freeze game input (barn, tutorial, pause, admin, results…)
+  function menusOpen(): boolean {
+    return otherUiOpen() || pauseMenu.open || (debug?.visible ?? false) || over || state.gameOver;
+  }
   // capture phase → runs before suite/menu/settings bubble handlers flip their state
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'Escape' || over) return;
@@ -137,7 +141,7 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
   document.addEventListener('pointerlockchange', () => {
     if (document.pointerLockElement) return;
     setTimeout(() => {
-      if (!over && !otherUiOpen() && !pauseMenu.open && !state.gameOver) pauseMenu.toggle(true);
+      if (!over && !otherUiOpen() && !pauseMenu.open && !state.gameOver && !(debug?.visible)) pauseMenu.toggle(true);
     }, 30); // let intentional unlocks (B menu, Tab wheel, suite) set their flags first
   });
   let over = false;
@@ -329,6 +333,8 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
       }
     },
     render(_alphaS: number) {
+      // any open overlay owns the mouse: free the cursor so its buttons are clickable
+      if (menusOpen() && document.pointerLockElement) document.exitPointerLock();
       gfx.render(state, sprinting, aiming);
       hud.setPointerLocked(input.pointerLocked);
       hud.sync(state, 1 / 60);
@@ -368,6 +374,7 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
     const yaw = gfx.rig.aimYawFor(state);
     return { x: m.x + Math.sin(yaw) * d, z: m.z + Math.cos(yaw) * d };
   });
+  input.uiCapture = menusOpen; // menus own the cursor + suppress fire/movement while open
 
   if (cfg.resume) {
     void saves.loadResume().then((s) => {
