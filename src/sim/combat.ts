@@ -1,13 +1,13 @@
 // Weapons, projectiles, locational damage (both directions), overload, ammo drone, acid/corrode.
 import { DATA } from '../core/data';
 import { rand } from '../core/rng';
-import type { GameState, EnemyState, MechPartId, WeaponSlotState, Projectile } from './state';
-import { mdef, isCrawling, legParts } from './state';
+import type { GameState, EnemyState, MechPartId, WeaponSlotState, Projectile, StructureState } from './state';
+import { mdef, isCrawling, legParts, STRUCTURE_HEIGHT } from './state';
 import type { TickInput } from './input';
 import type { SimEvent } from './events';
 import { metaMod, metaAdd, skillMod } from './meta';
 import { mechCrawling } from './mech';
-import { clampToDome, scarBuildings } from './world';
+import { clampToDome, scarBuildings, killStructureCollider } from './world';
 import { damageAllyPart } from './allies';
 
 type ArmKey = 'L' | 'R' | 'S';
@@ -21,6 +21,7 @@ interface WDef {
   melee?: boolean; spinupS?: number; lockS?: number; lockConeDeg?: number; arcSpeedH?: number;
   pierce?: boolean; shakeChance?: number; reserveMult?: number; bubbleHp?: number; activeS?: number;
   cooldownS?: number; charges?: number; repairHp?: number; flinchS?: number; mountClass?: string;
+  beam?: boolean; beamColor?: number; fx?: string; impactAoe?: boolean; chain?: number; chainRangeM?: number;
 }
 
 function wdef(id: string): WDef {
@@ -207,10 +208,12 @@ function tryFire(state: GameState, slotKey: ArmKey, slot: WeaponSlotState, input
   // minigun spin-up: no rounds until the barrels are up to speed
   if (def.spinupS !== undefined && slot.spinup < def.spinupS) return;
 
-  // missile lock-on: handled in missileLockSystem; tryFire only launches when locked
+  // missile rack: homes when locked onto a target, otherwise dumb-fires straight at the reticle
+  // (so it always shoots — a held trigger with no lock still launches unguided).
   if (def.lockS !== undefined) {
-    if (slot.lockT < def.lockS || slot.lockTarget === null) return;
-    launchMissile(state, slotKey, slot, def, events);
+    const locked = slot.lockT >= def.lockS && slot.lockTarget !== null;
+    if (!locked && slot.lockTarget !== null) return; // a lock is forming — wait for it, don't waste the shot
+    launchMissile(state, slotKey, slot, def, events, locked ? slot.lockTarget : null, input);
     return;
   }
 
@@ -225,7 +228,7 @@ function tryFire(state: GameState, slotKey: ArmKey, slot: WeaponSlotState, input
   const yaw = input.yaw;
   const ox = m.pos.x + Math.sin(yaw) * 2.5;
   const oz = m.pos.z + Math.cos(yaw) * 2.5;
-  events.push({ type: 'shot', arm: slotKey, weapon: slot.id, x: ox, z: oz, yaw, recoil: def.recoil, aimDist: input.aimDist });
+  events.push({ type: 'shot', arm: slotKey, weapon: slot.id, x: ox, z: oz, yaw, recoil: def.recoil, aimDist: input.aimDist, aimX: input.aimX, aimY: input.aimY, aimZ: input.aimZ });
 
   if (slot.id === 'flamer') {
     fireFlamer(state, yaw, events);
@@ -256,21 +259,28 @@ function tryFire(state: GameState, slotKey: ArmKey, slot: WeaponSlotState, input
     return;
   }
 
-  // railgun (§5): instant pierce line
+  // railgun / laser / beam cannon (§5): instant pierce that skewers everything along the aim line.
+  // Hit test stays a horizontal sweep on the parallax-corrected yaw (reliably rakes a line at any
+  // height); the BEAM VISUAL runs to the 3D reticle point so it tilts to and stops at the crosshair.
   if (def.pierce === true) {
     const sin = Math.sin(yaw), cos = Math.cos(yaw);
+    const range = def.rangeM!;
     let hits = 0;
     for (const e of state.enemies) {
       if (e.dead || e.burrow === 'under' || e.burrow === 'tremor') continue;
       const dx = e.pos.x - m.pos.x, dz = e.pos.z - m.pos.z;
       const along = dx * sin + dz * cos;
-      if (along < 0 || along > def.rangeM!) continue;
+      if (along < 0 || along > range) continue;
       const edef = DATA.enemies[e.kind as keyof typeof DATA.enemies];
       if (Math.abs(dx * cos - dz * sin) > edef.radiusM + 0.6) continue;
       damageEnemy(state, e, def.damage!, 'body', events, { fromMech: true, hitStopMs: hits === 0 ? def.hitStopMs : 0 });
       hits++;
     }
-    events.push({ type: 'railBeam', x: ox, z: oz, yaw, range: def.rangeM! });
+    const muzY = 4.7;
+    const bdx = input.aimX - ox, bdy = input.aimY - muzY, bdz = input.aimZ - oz;
+    const blen = Math.hypot(bdx, bdy, bdz) || 1;
+    const bl = Math.min(range, blen); // beam stops at the reticle point (or max range)
+    events.push({ type: 'railBeam', x: ox, y: muzY, z: oz, x2: ox + (bdx / blen) * bl, y2: muzY + (bdy / blen) * bl, z2: oz + (bdz / blen) * bl, weapon: slot.id, color: def.beamColor });
     return;
   }
 
@@ -291,21 +301,52 @@ function tryFire(state: GameState, slotKey: ArmKey, slot: WeaponSlotState, input
     return;
   }
 
+  // tesla coil: instant chain lightning that arcs between nearby vermin
+  if (def.chain) {
+    fireChain(state, def, yaw, events);
+    return;
+  }
+
+  // grenade pod: lob a shell that passes THROUGH the 3D reticle point (ballistic solve), so it
+  // detonates on the crosshair instead of arcing to a fixed range beyond it.
+  if (slot.id === 'grenade_pod') {
+    const y0 = 5.5; // shoulder launch height
+    const g = def.arcGravity ?? 22;
+    const speedH = def.projectileSpeed ?? 42; // horizontal launch speed
+    const dx = input.aimX - ox, dz = input.aimZ - oz;
+    const D = Math.hypot(dx, dz) || 1;
+    const T = D / speedH;
+    // land ON the ground under the crosshair for low shots; for a wall/elevated point aim at that
+    // height (hitsStructureWall detonates it on contact there).
+    const targetY = input.aimY < 2 ? 0.2 : input.aimY;
+    const vy = (targetY - y0 + 0.5 * g * T * T) / T; // reach targetY at horizontal distance D
+    state.projectiles.push({
+      id: state.nextId++, weapon: slot.id, x: ox, y: y0, z: oz,
+      vx: (dx / D) * speedH, vy, vz: (dz / D) * speedH,
+      ttl: T + 3, damage: def.damage ?? 0, fromEnemy: false, arm: slotKey,
+    });
+    return;
+  }
+
   const pellets = def.pellets ?? 1;
   const spread = ((def.spreadDeg ?? 0) * Math.PI) / 180 * mdef(state.mech).spreadMult * skillMod(state, 'spreadMult') * (input.aim ? 0.45 : 1);
+  // direct fire elevates the muzzle to reach the reticle point's height → rounds land under the crosshair at any pitch.
+  // yaw stays the parallax-corrected aim yaw (horizontal already lands on the dot); only pitch comes from the 3D point.
+  const muzY = 4.7;
+  const horiz = Math.hypot(input.aimX - ox, input.aimZ - oz) || 1;
+  const aimPitch = Math.atan2(input.aimY - muzY, horiz);
+  const cp = Math.cos(aimPitch), sp = Math.sin(aimPitch);
   for (let i = 0; i < pellets; i++) {
     const a = yaw + (rand(state.rng) - 0.5) * 2 * spread;
     const speed = def.projectileSpeed ?? 200;
-    const isArc = slot.id === 'grenade_pod';
-    const pitch = isArc ? Math.max(0.15, 0.45 - input.pitch) : 0;
     state.projectiles.push({
       id: state.nextId++,
       weapon: slot.id,
-      x: ox, y: 4.7, z: oz,
-      vx: Math.sin(a) * speed * Math.cos(pitch),
-      vy: isArc ? Math.sin(pitch) * speed : 0,
-      vz: Math.cos(a) * speed * Math.cos(pitch),
-      ttl: isArc ? 8 : (def.rangeM ?? 120) / speed,
+      x: ox, y: muzY, z: oz,
+      vx: Math.sin(a) * speed * cp,
+      vy: sp * speed,
+      vz: Math.cos(a) * speed * cp,
+      ttl: (def.rangeM ?? 120) / speed,
       damage: def.damage ?? 0,
       fromEnemy: false,
       arm: slotKey,
@@ -319,20 +360,50 @@ function tryFire(state: GameState, slotKey: ArmKey, slot: WeaponSlotState, input
   }
 }
 
-function launchMissile(state: GameState, slotKey: ArmKey, slot: WeaponSlotState, def: ReturnType<typeof wdef>, events: SimEvent[]): void {
+/** Tesla coil: zap the nearest vermin, then arc from it to the next-nearest, up to def.chain hops. */
+function fireChain(state: GameState, def: WDef, yaw: number, events: SimEvent[]): void {
+  const m = state.mech;
+  const maxHops = def.chain ?? 3, chainR = def.chainRangeM ?? 12, reach = def.rangeM ?? 40;
+  const hit = new Set<number>();
+  let cx = m.pos.x + Math.sin(yaw) * 2.5, cz = m.pos.z + Math.cos(yaw) * 2.5;
+  for (let i = 0; i < maxHops; i++) {
+    let best: EnemyState | null = null;
+    let bestD = i === 0 ? reach : chainR;
+    for (const e of state.enemies) {
+      if (e.dead || hit.has(e.id) || e.burrow === 'under' || e.burrow === 'tremor') continue;
+      const d = Math.hypot(e.pos.x - cx, e.pos.z - cz);
+      if (d < bestD) { bestD = d; best = e; }
+    }
+    if (!best) break;
+    hit.add(best.id);
+    damageEnemy(state, best, def.damage ?? 0, 'body', events, { fromMech: true, hitStopMs: i === 0 ? def.hitStopMs : 0 });
+    events.push({ type: 'teslaArc', x0: cx, z0: cz, x1: best.pos.x, z1: best.pos.z });
+    cx = best.pos.x; cz = best.pos.z;
+  }
+}
+
+function launchMissile(state: GameState, slotKey: ArmKey, slot: WeaponSlotState, def: ReturnType<typeof wdef>, events: SimEvent[], targetId: number | null, input: TickInput): void {
   const m = state.mech;
   slot.cooldownT = 1 / def.fireRate;
   slot.mag -= 1;
   slot.lockT = 0;
   const chassis = mdef(m);
   m.heat = Math.min(chassis.heatMax, m.heat + def.heatPerShot * chassis.heatPerShotMult * metaMod(state, 'heatMult', 1) * skillMod(state, 'heatMult') * ((wdef(slot.id!) as { slot?: string }).slot === 'shoulder' ? skillMod(state, 'shoulderHeatMult') : 1));
-  const yaw = m.yaw;
+  const yaw = input.yaw;
   const ox = m.pos.x + Math.sin(yaw) * 1.5, oz = m.pos.z + Math.cos(yaw) * 1.5;
+  const y0 = 6.5;
+  const sp = def.projectileSpeed!;
+  // homing missile: launch level and let the seeker steer it onto the locked target.
+  // dumb missile (no lock): launch straight at the 3D reticle point so it lands on the crosshair.
+  const homing = targetId !== null;
+  const horiz = Math.hypot(input.aimX - ox, input.aimZ - oz) || 1;
+  const pitch = homing ? 0 : Math.atan2(input.aimY - y0, horiz);
+  const cp = Math.cos(pitch);
   events.push({ type: 'shot', arm: slotKey, weapon: slot.id, x: ox, z: oz, yaw, recoil: def.recoil });
   state.projectiles.push({
-    id: state.nextId++, weapon: 'missile_rack', x: ox, y: 6.5, z: oz,
-    vx: Math.sin(yaw) * def.projectileSpeed!, vy: 0, vz: Math.cos(yaw) * def.projectileSpeed!,
-    ttl: 6, damage: def.damage ?? 0, fromEnemy: false, arm: slotKey, targetId: slot.lockTarget,
+    id: state.nextId++, weapon: 'missile_rack', x: ox, y: y0, z: oz,
+    vx: Math.sin(yaw) * sp * cp, vy: Math.sin(pitch) * sp, vz: Math.cos(yaw) * sp * cp,
+    ttl: 6, damage: def.damage ?? 0, fromEnemy: false, arm: slotKey, targetId,
   });
   slot.lockTarget = null;
 }
@@ -545,7 +616,7 @@ function tryFirePilot(state: GameState, input: TickInput, events: SimEvent[]): v
   slot.cooldownT = 1 / def.fireRate;
   slot.mag -= 1;
   const p = state.pilot;
-  events.push({ type: 'shot', arm: 'P', weapon: slot.id, x: p.pos.x, z: p.pos.z, yaw: input.yaw, recoil: def.recoil, aimDist: input.aimDist });
+  events.push({ type: 'shot', arm: 'P', weapon: slot.id, x: p.pos.x, z: p.pos.z, yaw: input.yaw, recoil: def.recoil, aimDist: input.aimDist, aimX: input.aimX, aimY: input.aimY, aimZ: input.aimZ });
   const spread = ((def.spreadDeg ?? 0) * Math.PI) / 180;
   for (let i = 0; i < (def.pellets ?? 1); i++) {
     const a = input.yaw + (rand(state.rng) - 0.5) * 2 * spread;
@@ -587,18 +658,22 @@ function projectileSystem(state: GameState, dt: number, events: SimEvent[]): voi
         const g = pr.weapon === 'spitter_glob' ? DATA.enemies.spitter.globArcGravity : (wdef(pr.weapon).arcGravity ?? 22);
         pr.vy -= (g * dt) / steps;
         pr.y += (pr.vy * dt) / steps;
-        if (pr.y <= 0.2) {
+        if (pr.y <= 0.2 || hitsStructureWall(state, pr)) { // detonate on ground OR on a building wall
           impactExplosive(state, pr, events);
           alive = false;
           break;
         }
-        continue; // arcs only hit on ground impact
+        continue; // arcs detonate on ground or wall contact
       }
+      pr.y += (pr.vy * dt) / steps; // direct rounds fly a straight 3D line toward the reticle
+      const groundHit = pr.y <= 0.15; // met the ground under the crosshair
       if (pr.fromEnemy) {
         alive = !hitMechOrPilot(state, pr, events);
-      } else {
-        alive = !hitEnemies(state, pr, events);
+      } else if (!groundHit) {
+        alive = !hitEnemies(state, pr, events) && !hitAllies(state, pr, events) && !hitCattle(state, pr, events) && !hitStructureShot(state, pr, events);
       }
+      if (!pr.fromEnemy && (groundHit || !alive) && wdef(pr.weapon).impactAoe) impactExplosive(state, pr, events); // rockets/plasma burst on contact
+      if (groundHit) { alive = false; break; }
     }
     if (alive && pr.ttl > 0) survivors.push(pr);
     else if (pr.ttl <= 0 && (pr.weapon === 'grenade_pod' || pr.weapon === 'mortar' || pr.weapon === 'spitter_glob')) impactExplosive(state, pr, events);
@@ -624,6 +699,58 @@ function hitEnemies(state: GameState, pr: Projectile, events: SimEvent[]): boole
       }
       return true;
     }
+  }
+  return false;
+}
+
+/** Friendly fire: player rounds hit allied mechs too (destroy the whole valley if you want). */
+function hitAllies(state: GameState, pr: Projectile, events: SimEvent[]): boolean {
+  for (const a of state.allies) {
+    if (a.mech.destroyed) continue;
+    if (Math.hypot(a.mech.pos.x - pr.x, a.mech.pos.z - pr.z) > 2.4) continue;
+    damageAllyPart(state, a, pr.damage, events);
+    events.push({ type: 'bulletImpact', x: pr.x, y: pr.y, z: pr.z, surface: 'mech' });
+    return true;
+  }
+  return false;
+}
+
+/** Player rounds cut down cattle caught in the line of fire. */
+function hitCattle(state: GameState, pr: Projectile, events: SimEvent[]): boolean {
+  for (const c of state.cattle) {
+    if (c.dead) continue;
+    if (Math.hypot(c.pos.x - pr.x, c.pos.z - pr.z) > 1.3) continue;
+    c.hp -= pr.damage;
+    if (c.hp <= 0) {
+      c.dead = true; c.corpseT = 30; c.fleeing = false;
+      events.push({ type: 'cattleKilled', id: c.id, x: c.pos.x, z: c.pos.z });
+    } else {
+      c.fleeing = true;
+    }
+    return true;
+  }
+  return false;
+}
+
+/** Arcing/direct rounds detonate/chip within this building envelope (shared with the aim raycast). */
+function hitsStructureWall(state: GameState, pr: Projectile): boolean {
+  for (const s of state.structures) {
+    if (s.destroyed) continue;
+    if (Math.abs(pr.x - s.x) > s.w / 2 || Math.abs(pr.z - s.z) > s.d / 2) continue;
+    if (pr.y <= (STRUCTURE_HEIGHT[s.kind] ?? 8)) return true;
+  }
+  return false;
+}
+
+/** Direct-fire rounds chip buildings they pass through (flat bullets still fly into tall footprints). */
+function hitStructureShot(state: GameState, pr: Projectile, events: SimEvent[]): boolean {
+  for (const s of state.structures) {
+    if (s.destroyed) continue;
+    if (Math.abs(pr.x - s.x) > s.w / 2 || Math.abs(pr.z - s.z) > s.d / 2) continue;
+    if (pr.y > (STRUCTURE_HEIGHT[s.kind] ?? 8)) continue; // passing over the roof
+    damageStructure(state, s, pr.damage, events);
+    events.push({ type: 'bulletImpact', x: pr.x, y: pr.y, z: pr.z, surface: 'structure', kind: s.kind, vx: pr.vx, vz: pr.vz, frac: s.hp / s.max });
+    return true;
   }
   return false;
 }
@@ -654,11 +781,43 @@ export function damagePilot(state: GameState, amount: number, events: SimEvent[]
   }
 }
 
+/** §13 damage funnel for a single destructible building; collapses into rubble at 0 hp. */
+export function damageStructure(state: GameState, s: StructureState, amount: number, events: SimEvent[]): void {
+  if (s.destroyed || amount <= 0) return;
+  s.hp -= amount;
+  events.push({ type: 'structureHit', id: s.id, kind: s.kind, x: s.x, z: s.z, amount });
+  if (s.hp <= 0) {
+    s.hp = 0;
+    s.destroyed = true;
+    killStructureCollider(s.x, s.z); // rubble no longer blocks movement
+    events.push({ type: 'structureDestroyed', id: s.id, kind: s.kind, x: s.x, z: s.z, w: s.w, d: s.d });
+  }
+}
+
+/** Distance from a point to a structure's footprint AABB (0 if inside). */
+function structDist(s: StructureState, x: number, z: number): number {
+  const dx = Math.max(Math.abs(x - s.x) - s.w / 2, 0);
+  const dz = Math.max(Math.abs(z - s.z) - s.d / 2, 0);
+  return Math.hypot(dx, dz);
+}
+
+/** Splash damage to every structure whose footprint falls within an explosion radius. */
+export function damageStructuresInRadius(state: GameState, x: number, z: number, r: number, amount: number, events: SimEvent[]): void {
+  for (const s of state.structures) {
+    if (s.destroyed) continue;
+    const d = structDist(s, x, z);
+    if (d > r) continue;
+    damageStructure(state, s, amount * (1 - d / r), events);
+  }
+}
+
 function impactExplosive(state: GameState, pr: Projectile, events: SimEvent[]): void {
-  scarBuildings(state, pr.x, pr.z); // §13 cosmetic building damage
-  if (pr.weapon === 'grenade_pod' || pr.weapon === 'mortar') {
+  scarBuildings(state, pr.x, pr.z); // §13 cosmetic tint (until render crumble replaces it)
+  const wd = (DATA.weapons as Record<string, WDef | undefined>)[pr.weapon]; // enemy projectiles (spitter_glob) aren't in the table
+  if (pr.weapon === 'grenade_pod' || pr.weapon === 'mortar' || wd?.impactAoe) {
     const def = wdef(pr.weapon);
     events.push({ type: 'explosion', x: pr.x, z: pr.z, r: def.aoeM! });
+    damageStructuresInRadius(state, pr.x, pr.z, def.aoeM! * 1.3, def.damage! * 3, events); // buildings are tanky
     for (const e of state.enemies) {
       if (e.dead) continue;
       const d = Math.hypot(e.pos.x - pr.x, e.pos.z - pr.z);

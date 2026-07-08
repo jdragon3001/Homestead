@@ -19,6 +19,7 @@ export interface TickInput {
   overloadHeld: boolean;
   vent: boolean;
   aimDist: number; // meters from shooter to the reticle ground point (mortar arcs)
+  aimX: number; aimY: number; aimZ: number; // 3D world point under the reticle (direct-fire rounds aim here)
   commands: SimCommand[]; // discrete UI/debug commands, applied this tick
 }
 
@@ -26,6 +27,8 @@ export type SimCommand =
   | { c: 'debugSpawn'; enemy: string; count: number; x: number; z: number }
   | { c: 'debugCredits'; amount: number }
   | { c: 'debugTimeSkip'; seconds: number }
+  | { c: 'debugWreck' }
+  | { c: 'debugBoom' }
   | { c: 'setKnobs'; startingCredits?: number }
   // Later phases extend this union (buy/sell/plant/place — all serializable).
   | { c: string; [k: string]: unknown };
@@ -36,6 +39,6 @@ export function emptyInput(): TickInput {
     fireL: false, fireR: false, fireS: false, fireB: false,
     aim: false, sprint: false, reload: false, reloadAll: false,
     interact: false, dismount: false, alarm: false, callDrone: false,
-    overloadHeld: false, vent: false, aimDist: 40, commands: [],
+    overloadHeld: false, vent: false, aimDist: 40, aimX: 0, aimY: 1.2, aimZ: 40, commands: [],
   };
 }

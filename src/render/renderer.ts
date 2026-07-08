@@ -1,8 +1,10 @@
 // Render root. Reads GameState; never writes it (PRD §1.2).
 import * as THREE from 'three';
 import type { GameState } from '../sim/state';
-import { buildWorld, buildDome, syncWorldDamage } from './worldView';
+import { buildWorld, buildDome, syncWorldDamage, destroyScatterInRadius, breakPropsInRadius, hideStructureBodies } from './worldView';
+import { CubeStructures } from './voxStructures';
 import { buildTerrain, terrainHeight } from './terrain';
+import { buildMesh } from './voxel';
 import { buildMech, buildPilot, type MechView } from './mechView';
 import { Sky } from './sky';
 import { CameraRig } from './cameraRig';
@@ -28,10 +30,13 @@ export class GameRenderer {
   armory: ArmoryView;
   fx: FxView;
   gibs: GibSystem;
+  private cubeStructs: CubeStructures;
   private crate: THREE.Mesh;
   private shield: THREE.Mesh;
   private rail: THREE.Mesh;
   private railT = 0;
+  private _railA = new THREE.Vector3();
+  private _railB = new THREE.Vector3();
   private droneMesh: THREE.Group | null = null;
   private outline: OutlinePipeline;
   private world: THREE.Group;
@@ -67,6 +72,7 @@ export class GameRenderer {
     this.armory = new ArmoryView(this.scene);
     this.fx = new FxView(this.scene);
     this.gibs = new GibSystem(this.scene);
+    this.cubeStructs = new CubeStructures(this.scene, this.gibs, hideStructureBodies);
     this.crate = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.2, 1.6), new THREE.MeshToonMaterial({ color: 0xd8b04a }));
     this.crate.visible = false;
     this.scene.add(this.crate);
@@ -104,20 +110,35 @@ export class GameRenderer {
     return this.camColliders;
   }
 
-  /** Barn armory showroom: dolly inside while the barn menu is open nearby. */
+  /** Barn armory showroom: the mech is drawn on the bay pad while the barn menu is open nearby. */
   private armoryLight: THREE.PointLight | null = null;
+  private armoryFill: THREE.SpotLight | null = null;
+  private showroomBarn: { x: number; z: number } | null = null;
+  private barnShell: THREE.Object3D | null = null;
   setArmoryShowroom(menuOpen: boolean, px: number, pz: number): void {
     const b = DATA.world.playerFarm.barn;
     const near = menuOpen && Math.hypot(px - b.x, pz - b.z) < 30;
+    // pull the mech onto the bay pad (applied after sync in render()) so it reads as a service bay
+    this.showroomBarn = near ? { x: b.x, z: b.z } : null;
+    // hide the barn shell so the armory reads as an open-fronted diorama; frame the mech front-3/4
+    if (!this.barnShell) this.barnShell = this.world.getObjectByName('playerBarnShell') ?? null;
+    if (this.barnShell && !this.cubeStructs.playerBarnRevealed()) this.barnShell.visible = !near;
+    this.cubeStructs.setBarnHidden(near); // hide the cube-barn too if it's been revealed
     this.rig.showroom = near
-      ? { pos: new THREE.Vector3(b.x + 1.5, 4.6, b.z + 4.8), look: new THREE.Vector3(b.x, 3.6, b.z - 6.5) }
+      ? { pos: new THREE.Vector3(b.x - 8.5, 6.9, b.z + 11.5), look: new THREE.Vector3(b.x, 4.7, b.z - 1.5) }
       : null;
     if (near && !this.armoryLight) {
-      this.armoryLight = new THREE.PointLight(0xffd8a0, 60, 30, 1.6);
-      this.armoryLight.position.set(b.x, 6.8, b.z - 2);
+      this.armoryLight = new THREE.PointLight(0xffe8c4, 75, 60, 1.4); // warm key on the mech
+      this.armoryLight.position.set(b.x - 2, 8, b.z + 4);
       this.scene.add(this.armoryLight);
+      this.armoryFill = new THREE.SpotLight(0xcfe0ff, 12, 40, 1.2, 0.6, 1.4); // broad soft cool fill from above-back
+      this.armoryFill.position.set(b.x, 9.2, b.z - 3);
+      const ft = new THREE.Object3D(); ft.position.set(b.x, 3.5, b.z); this.scene.add(ft);
+      this.armoryFill.target = ft;
+      this.scene.add(this.armoryFill);
     }
     if (this.armoryLight) this.armoryLight.visible = near;
+    if (this.armoryFill) this.armoryFill.visible = near;
   }
 
   /** Route sim events to VFX/feel systems. Called from the tick loop. */
@@ -126,10 +147,33 @@ export class GameRenderer {
     for (const e of events) {
       this.fx.handleEvent(e, state);
       switch (e.type) {
-        case 'shot':
+        case 'shot': {
           this.rig.addTrauma((e['recoil'] as number) * V.traumaPerShotMult * 3);
           this.mechView.recoil(e['arm'] as string, e['weapon'] as string);
+          // rounds hit whatever is under the crosshair: destroy trees/rocks + mark the ground
+          const ad = e['aimDist'] as number | undefined;
+          if (ad !== undefined && e['arm'] !== null) {
+            const yaw = e['yaw'] as number;
+            // the reticle's 3D point (falls back to a flat point along yaw for shooters w/o 3D aim)
+            const ax = (e['aimX'] as number | undefined) ?? state.mech.pos.x + Math.sin(yaw) * ad;
+            const az = (e['aimZ'] as number | undefined) ?? state.mech.pos.z + Math.cos(yaw) * ad;
+            const ay = (e['aimY'] as number | undefined) ?? 0;
+            for (const h of destroyScatterInRadius(ax, az, 2.2)) this.gibs.burst(h.x, h.z, h.kind === 'rock' ? 'mech' : 'debris', h.kind === 'rock' ? 5 : 9);
+            for (const h of breakPropsInRadius(ax, az, 2.6)) this.gibs.burst(h.x, h.z, h.kind === 'windmill' ? 'mech' : 'debris', h.kind === 'windmill' ? 14 : 5);
+            // only scorch the dirt when the round actually lands on the ground — not when aiming up or at a wall
+            if (ay < 1.8) this.fx.bulletGroundHit(ax, az);
+          }
           break;
+        }
+        case 'bulletImpact': {
+          const ix = e['x'] as number, iy = e['y'] as number, iz = e['z'] as number;
+          if (e['surface'] === 'structure') { // carve real cubes out of the wall
+            this.cubeStructs.damageAt(ix, iy, iz, 1.7);
+          } else {
+            this.gibs.burst(ix, iz, 'debris', 2);
+          }
+          break;
+        }
         case 'reloadStart': {
           const slot = e['slot'] as string;
           const wid = slot === 'L' ? state.mech.weapons.L.id : slot === 'R' ? state.mech.weapons.R.id : null;
@@ -148,6 +192,27 @@ export class GameRenderer {
         case 'enemyKilled':
           this.gibs.burst(e['x'] as number, e['z'] as number, 'vermin', V.gibsPerDeath);
           break;
+        case 'cattleKilled': {
+          const c = state.cattle.find((v) => v.id === e['id']);
+          const cx = (e['x'] as number | undefined) ?? c?.pos.x;
+          const cz = (e['z'] as number | undefined) ?? c?.pos.z;
+          if (cx !== undefined && cz !== undefined) { this.gibs.burst(cx, cz, 'cattle', V.gibsPerDeath); this.fx.bloodSplat(cx, cz, 4); }
+          break;
+        }
+        case 'npcKilled': {
+          const n = state.npcs.find((v) => v.name === e['name']);
+          if (n) { this.gibs.burst(n.pos.x, n.pos.z, 'flesh', V.gibsPerDeath); this.fx.bloodSplat(n.pos.x, n.pos.z, 4); }
+          break;
+        }
+        case 'pilotKilled':
+          this.gibs.burst(state.pilot.pos.x, state.pilot.pos.z, 'flesh', V.gibsPerDeath);
+          this.fx.bloodSplat(state.pilot.pos.x, state.pilot.pos.z, 4);
+          break;
+        case 'structureDestroyed':
+          this.cubeStructs.collapseAt(e['x'] as number, e['z'] as number); // dump remaining cubes
+          this.gibs.burst(e['x'] as number, e['z'] as number, 'debris', 10); // dust/rubble
+          this.rig.addTrauma(1);
+          break;
         case 'mechHit':
           this.rig.addTrauma(V.traumaPerHitTaken * 0.4);
           break;
@@ -160,9 +225,17 @@ export class GameRenderer {
           this.rig.addTrauma(1);
           break;
         case 'explosion':
-        case 'sacDetonate':
+        case 'sacDetonate': {
           this.rig.addTrauma(V.traumaPerExplosion);
+          const r = (e['r'] as number) ?? 4;
+          for (const h of destroyScatterInRadius(e['x'] as number, e['z'] as number, r * 1.15)) {
+            this.gibs.burst(h.x, h.z, h.kind === 'rock' ? 'mech' : 'debris', h.kind === 'rock' ? 7 : 12);
+          }
+          for (const h of breakPropsInRadius(e['x'] as number, e['z'] as number, r * 1.15)) {
+            this.gibs.burst(h.x, h.z, h.kind === 'windmill' ? 'mech' : 'debris', h.kind === 'windmill' ? 14 : 6);
+          }
           break;
+        }
         case 'siloImpact':
           this.gibs.burst(e['x'] as number, e['z'] as number, 'mech', 16);
           this.rig.addTrauma(1);
@@ -179,13 +252,18 @@ export class GameRenderer {
           this.rig.addTrauma(0.6);
           break;
         case 'railBeam': {
-          const x = e['x'] as number, z = e['z'] as number, yaw = e['yaw'] as number, range = e['range'] as number;
-          this.rail.scale.set(1, 1, range);
-          this.rail.position.set(x + Math.sin(yaw) * range * 0.5, terrainHeight(x, z) + 4.7, z + Math.cos(yaw) * range * 0.5);
-          this.rail.rotation.y = yaw;
+          const w = e['weapon'] as string | undefined;
+          (this.rail.material as THREE.MeshBasicMaterial).color.setHex((e['color'] as number | undefined) ?? 0xbfe8ff);
+          const width = w === 'beam_cannon' ? 2.6 : w === 'railgun' ? 1.5 : 1.0; // heavy beams read thicker
+          const A = this._railA.set(e['x'] as number, e['y'] as number, e['z'] as number);
+          const B = this._railB.set(e['x2'] as number, e['y2'] as number, e['z2'] as number);
+          const len = A.distanceTo(B);
+          this.rail.scale.set(width, width, len);
+          this.rail.position.copy(A).add(B).multiplyScalar(0.5);
+          this.rail.lookAt(B); // beam runs muzzle → reticle point, tilted with aim
           this.rail.visible = true;
           this.railT = 0.09;
-          this.rig.addTrauma(0.55);
+          this.rig.addTrauma(w === 'railgun' ? 0.55 : 0.1); // rapid laser/beam don't jackhammer the camera
           break;
         }
       }
@@ -250,41 +328,51 @@ export class GameRenderer {
       this.scene.add(this.mechView.root);
     }
     this.mechView.sync(state.mech, this.walkPhase);
+    if (this.showroomBarn) { // stand the mech on the bay pad, 3/4 turn, no walk bob
+      const b = this.showroomBarn;
+      this.mechView.root.position.set(b.x, terrainHeight(b.x, b.z) + 0.3, b.z); // on the pad
+      this.mechView.root.rotation.set(0, -0.3, 0); // slight 3/4 toward the door
+    }
     this.mechView.setNight(state.player.mode === 'mech' && !state.mech.destroyed ? this.sky.nightAmount : 0);
     this.pilotView.sync(state, this.walkPhase);
     this.enemyView.sync(state, performance.now() / 1000);
     // kid utility drone (§9.5) — CC-BY quadcopter model streams in over the placeholder
     if (!this.droneMesh) {
       const g = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.25, 0.9), new THREE.MeshToonMaterial({ color: 0xd8d0b8 }));
-      for (const [dx, dz] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) {
-        const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.04, 8), new THREE.MeshToonMaterial({ color: 0x333333 }));
-        rotor.position.set(dx!, 0.18, dz!);
-        g.add(rotor);
+      const body = buildMesh('drone');
+      if (body) {
+        body.position.y = -0.4;
+        g.add(body);
+      } else {
+        g.add(new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.25, 0.9), new THREE.MeshToonMaterial({ color: 0xd8d0b8 })));
       }
-      g.add(body);
+      // single spinning tic-tac-toe (#) main rotor
+      const rotor = new THREE.Group();
+      rotor.name = 'rotor';
+      const barMat = new THREE.MeshToonMaterial({ color: 0xc4c9d0, gradientMap: toonRamp() });
+      for (const off of [-0.2, 0.2]) {
+        const bx = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.05, 0.1), barMat);
+        bx.position.set(0, 0.55, off);
+        const bz = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.05, 1.7), barMat);
+        bz.position.set(off, 0.55, 0);
+        rotor.add(bx, bz);
+      }
+      g.add(rotor);
       this.droneMesh = g;
       this.scene.add(g);
-      import('./models').then(({ bakeGeo }) => bakeGeo('drone_a', { height: 0.55, colorScale: 1.15 })).then(({ geo, map }) => {
-        const dm = this.droneMesh;
-        if (!dm) return;
-        dm.clear();
-        const mesh = new THREE.Mesh(geo, new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp(), vertexColors: true, map }));
-        mesh.castShadow = true;
-        mesh.position.y = -0.3;
-        dm.add(mesh);
-      }).catch(() => { /* placeholder stays */ });
     }
     const kd = state.kidDrone;
     this.droneMesh.visible = kd?.active === true;
     if (kd?.active) {
       const t = performance.now();
       this.droneMesh.position.set(kd.pos.x, terrainHeight(kd.pos.x, kd.pos.z) + 9 + Math.sin(t / 400) * 0.4, kd.pos.z);
-      this.droneMesh.rotation.y = t / 1600; // lazy survey turn, not a spinning top
+      this.droneMesh.rotation.y = t / 1600; // lazy survey turn
+      const rot = this.droneMesh.getObjectByName('rotor'); if (rot) rot.rotation.y = t / 45; // fast main rotor
       this.droneMesh.rotation.z = Math.sin(t / 700) * 0.06;
     }
     this.farmView.sync(state);
     syncWorldDamage(state);
+    this.cubeStructs.ensure(state.structures); // build destructible cube shells once structures exist
     // neighbor mechs (§10)
     for (const a of state.allies) {
       let v = this.allyViews.get(a.id);

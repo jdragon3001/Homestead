@@ -17,9 +17,13 @@ import { PauseMenu } from './ui/pauseMenu';
 import { Tutorial } from './ui/tutorial';
 import { MapOverlay } from './ui/tacmap';
 import { maybeRunAutotest } from './autotest';
+import { loadVoxels } from './render/voxel';
 
-function boot(): void {
+async function boot(): Promise<void> {
   if (maybeRunAutotest()) return;
+  // Preload the voxel model bundle before any view builds, so entities render as
+  // our authored voxel art from the first frame (procedural fallback if it fails).
+  await loadVoxels().catch((e: unknown) => console.warn('voxels.json load failed, procedural fallback', e));
   const app = document.getElementById('app')!;
   const params = new URLSearchParams(location.search);
   const profile = localStorage.getItem('homestead-profile') ?? 'p1';
@@ -156,13 +160,15 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
       }
       if (suite.open) suite.sync();
       if (input.consumeShoulderSwap()) gfx.rig.shoulderRight = !gfx.rig.shoulderRight;
-      if (!gfx.rig.cinematic) {
-        gfx.rig.yaw = input.yaw;
-        gfx.rig.pitch = input.pitch;
-      }
       const i = input.sample();
+      if (!gfx.rig.cinematic) {
+        // feed the camera THIS tick's fresh yaw/pitch BEFORE computing aim (no 1-tick lag)
+        gfx.rig.yaw = i.yaw;
+        gfx.rig.pitch = i.pitch;
+      }
       i.yaw = gfx.rig.aimYawFor(state); // parallax-corrected: shots land under the reticle
       i.aimDist = gfx.rig.lastAimDist;
+      i.aimX = gfx.rig.lastAim.x; i.aimY = gfx.rig.lastAim.y; i.aimZ = gfx.rig.lastAim.z;
       if (forced && forced.ticks > 0) {
         Object.assign(i, forced.input);
         forced.ticks -= 1;

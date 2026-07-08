@@ -156,7 +156,7 @@
     "boomAimM": 8,
     "fovDeg": 55,
     "fovSprintBonusDeg": 8,
-    "shoulderMechM": 3.4,
+    "shoulderMechM": 5.2,
     "shoulderFootM": 0.55
   },
   "npcSpeeds": {

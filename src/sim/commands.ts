@@ -1,7 +1,7 @@
 // Player economy/farm/barn commands — all serializable (§1.4), validated here.
 import { DATA } from '../core/data';
 import type { GameState, LoadoutMode } from './state';
-import { weaponSlot, mdef, createMech } from './state';
+import { weaponSlot, mdef, createMech, FIXED_WEAPON } from './state';
 import type { SimCommand } from './input';
 import type { SimEvent } from './events';
 import { soundAlarm } from './people';
@@ -11,9 +11,16 @@ import { catalog } from './economy';
 const eco = DATA.economy;
 const W = DATA.world;
 
+/** Every farm's barn (player + neighbors) — any of them services the mech (repair/reload/equip/swap). */
+export function barnPoints(): { x: number; z: number }[] {
+  const farms = W.farms as unknown as Record<string, { x: number; z: number }>;
+  const barn = (W.farmBuildings as unknown as { name: string; dx: number; dz: number }[]).find((b) => b.name === 'barn')!;
+  return Object.values(farms).map((f) => ({ x: f.x + barn.dx, z: f.z + barn.dz }));
+}
+
 function nearBarn(state: GameState): boolean {
   const p = state.player.mode === 'mech' ? state.mech.pos : state.pilot.pos;
-  return Math.hypot(p.x - W.playerFarm.barn.x, p.z - W.playerFarm.barn.z) < 30;
+  return barnPoints().some((b) => Math.hypot(p.x - b.x, p.z - b.z) < 30);
 }
 
 function nearDepot(state: GameState): boolean {
@@ -23,6 +30,21 @@ function nearDepot(state: GameState): boolean {
 
 function fail(events: SimEvent[], why: string): void {
   events.push({ type: 'cmdFail', why });
+}
+
+/** Which mech slots a weapon can legally mount on this chassis (physical rules only, ignores ownership). */
+export function mountableSlots(weaponId: string, chassis: { shoulderClass: string; exotic?: boolean }): ('L' | 'R' | 'S' | 'B')[] {
+  const def = (DATA.weapons as Record<string, { slot: string; mountClass?: string }>)[weaponId];
+  if (!def) return [];
+  if (def.slot === 'back') return ['B'];
+  if (def.slot === 'arm') return ['L', 'R'];
+  if (def.slot === 'shoulder') {
+    if (def.mountClass === 'exotic') return chassis.exotic ? ['S'] : [];
+    const order = ['light', 'medium', 'heavy'];
+    if (def.mountClass && order.indexOf(def.mountClass) > order.indexOf(chassis.shoulderClass)) return [];
+    return ['S'];
+  }
+  return []; // sidearm / non-mech
 }
 
 export function handleCommand(state: GameState, cmd: SimCommand, events: SimEvent[]): boolean {
@@ -140,6 +162,8 @@ export function handleCommand(state: GameState, cmd: SimCommand, events: SimEven
     case 'equip': {
       const { slot, weapon } = cmd as unknown as { slot: 'L' | 'R' | 'S' | 'B'; weapon: string | null };
       if (!nearBarn(state)) return fail(events, 'not at the barn'), true;
+      const welded = FIXED_WEAPON[state.mech.chassis];
+      if (welded && slot === welded.slot) return fail(events, `${mdef(state.mech).name}'s ${DATA.weapons[welded.id as keyof typeof DATA.weapons].name} is welded on`), true;
       if (weapon !== null && !state.ownedWeapons.includes(weapon)) return fail(events, 'not owned'), true;
       const wdef = weapon !== null ? (DATA.weapons as Record<string, { slot: string; mountClass?: string; charges?: number }>)[weapon] : null;
       if (slot === 'B') {
@@ -163,6 +187,19 @@ export function handleCommand(state: GameState, cmd: SimCommand, events: SimEven
         }
       }
       state.mech.weapons[slot] = weaponSlot(weapon as never, mdef(state.mech).ammoReserveMult);
+      events.push({ type: 'equipped', slot, weapon });
+      return true;
+    }
+    case 'adminEquip': {
+      // admin/dev free-equip: bypasses ownership + barn-proximity, keeps physical slot rules
+      const { slot, weapon } = cmd as unknown as { slot: 'L' | 'R' | 'S' | 'B'; weapon: string | null };
+      const wdef = weapon !== null ? (DATA.weapons as Record<string, { charges?: number }>)[weapon] : null;
+      if (slot === 'B') {
+        state.mech.back = { id: weapon, cooldownT: 0, activeT: 0, shieldHp: 0, charges: wdef?.charges ?? 0 };
+      } else {
+        state.mech.weapons[slot] = weaponSlot(weapon as never, mdef(state.mech).ammoReserveMult);
+      }
+      if (weapon !== null && !state.ownedWeapons.includes(weapon)) state.ownedWeapons.push(weapon);
       events.push({ type: 'equipped', slot, weapon });
       return true;
     }

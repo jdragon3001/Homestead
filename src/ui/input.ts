@@ -86,7 +86,7 @@ export class InputManager {
     i.moveX += dz(pad.axes[0] ?? 0);
     i.moveZ += -dz(pad.axes[1] ?? 0);
     this.yaw -= dz(pad.axes[2] ?? 0) * 0.045;
-    this.pitch = Math.max(-1.2, Math.min(0.9, this.pitch + dz(pad.axes[3] ?? 0) * 0.03));
+    this.pitch = Math.max(-1.55, Math.min(1.0, this.pitch + dz(pad.axes[3] ?? 0) * 0.03));
     const btn = (n: number) => pad.buttons[n]?.pressed ?? false;
     if (btn(6)) i.fireL = true;              // LT
     if (btn(7)) i.fireR = true;              // RT
@@ -112,7 +112,7 @@ export class InputManager {
   /** Called once per sim tick. Applies mouse deltas to yaw/pitch, returns the tick's input. */
   sample(): TickInput {
     this.yaw -= this.dx * this.sensitivity;
-    this.pitch = Math.max(-1.2, Math.min(0.9, this.pitch + this.dy * this.sensitivity * (this.invertY ? -1 : 1)));
+    this.pitch = Math.max(-1.55, Math.min(1.0, this.pitch + this.dy * this.sensitivity * (this.invertY ? -1 : 1)));
     this.dx = 0;
     this.dy = 0;
 

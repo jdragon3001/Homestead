@@ -49,9 +49,21 @@ const staticBoxes: Box[] = (() => {
   return boxes;
 })();
 
-/** Push a circle out of building AABBs (cheapest-axis resolution). */
+// A wrecked building stops blocking movement — walk through its rubble.
+const boxDead: boolean[] = staticBoxes.map(() => false);
+export function resetStructureColliders(): void { boxDead.fill(false); }
+export function killStructureCollider(x: number, z: number): void {
+  for (let i = 0; i < staticBoxes.length; i++) {
+    const b = staticBoxes[i]!;
+    if (Math.abs((b.minX + b.maxX) / 2 - x) < 2 && Math.abs((b.minZ + b.maxZ) / 2 - z) < 2) boxDead[i] = true;
+  }
+}
+
+/** Push a circle out of building AABBs (cheapest-axis resolution). Wrecked buildings don't block. */
 export function resolveStatics(p: Vec2, radius: number): void {
-  for (const b of staticBoxes) {
+  for (let i = 0; i < staticBoxes.length; i++) {
+    if (boxDead[i]) continue;
+    const b = staticBoxes[i]!;
     if (p.x <= b.minX - radius || p.x >= b.maxX + radius || p.z <= b.minZ - radius || p.z >= b.maxZ + radius) continue;
     const pushLeft = p.x - (b.minX - radius);
     const pushRight = (b.maxX + radius) - p.x;

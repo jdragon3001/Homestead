@@ -54,6 +54,9 @@ export class DebugConsole {
     for (const x of [1, 4, 16, 60]) btn(`×${x}`, () => { loop.timeScale = x; });
     line('cheats');
     btn('+1000 cr', () => input.queueCommand({ c: 'debugCredits', amount: 1000 }));
+    btn('wreck buildings', () => input.queueCommand({ c: 'debugWreck' }));
+    btn('combat loadout', () => input.queueCommand({ c: 'debugLoadout' }));
+    btn('test explosions', () => input.queueCommand({ c: 'debugBoom' }));
     line('spawn at reticle-ish (30m ahead)');
     for (const [label, enemy, count] of [['skitter ×10', 'skitter', 10], ['skitter ×150', 'skitter', 150], ['spitter ×5', 'spitter', 5], ['bruiser ×3', 'bruiser', 3], ['shrieker ×3', 'shrieker', 3], ['burrower ×2', 'burrower', 2], ['broodmother', 'broodmother', 1], ['BIG ONE', 'big_one', 1]] as const) {
       btn(label, () => {

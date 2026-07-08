@@ -28,9 +28,10 @@ export class Sky {
     this.sun = new THREE.DirectionalLight(0xfff2d8, 2.6);
     this.sun.position.set(100, 200, 50);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.mapSize.set(3072, 3072);
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.6;
+    this.sun.shadow.radius = 4; // soft PCF penumbra — natural, less hard-edged
     const cam = this.sun.shadow.camera;
     cam.left = cam.bottom = -120;
     cam.right = cam.top = 120;
@@ -39,7 +40,7 @@ export class Sky {
     // cool rim/back light opposite the sun — pops silhouettes, no shadow cost
     this.rim = new THREE.DirectionalLight(0xa8c8ff, 0.55);
     scene.add(this.sun, this.sun.target, this.ambient, this.rim, this.rim.target);
-    scene.fog = new THREE.Fog(this.dayFog.clone(), 350, 1600);
+    scene.fog = new THREE.Fog(this.dayFog.clone(), 600, 2600); // thin, distance-only haze
 
     // gradient skydome (outside the energy dome)
     this.domeMat = new THREE.ShaderMaterial({

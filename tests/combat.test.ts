@@ -4,7 +4,7 @@ import { emptyInput, type TickInput } from '../src/sim/input';
 import { DATA } from '../src/core/data';
 import { spawnEnemy } from '../src/sim/enemyAi';
 import { damageEnemy, damageMechPart, spawnAcidPool } from '../src/sim/combat';
-import { weaponSlot, type GameState } from '../src/sim/state';
+import { weaponSlot, createMech, type GameState } from '../src/sim/state';
 import type { SimEvent } from '../src/sim/events';
 
 function combatReady(s: GameState): void {
@@ -18,6 +18,68 @@ function run(s: GameState, ticks: number, make?: (t: number) => TickInput): SimE
   for (let t = 0; t < ticks; t++) all.push(...simulate(s, make ? make(t) : emptyInput()));
   return all;
 }
+
+describe('welded chassis weapon — glass cannon', () => {
+  it('jackknife spawns with its beam cannon and cannot unequip it at the barn', () => {
+    const s = newRun('jk-weld');
+    s.mech = createMech(s.mech.pos, 'jackknife');
+    s.mech.loadout = 'combat';
+    s.mech.pos = { x: DATA.world.playerFarm.barn.x, z: DATA.world.playerFarm.barn.z };
+    expect(s.mech.weapons.R.id).toBe('beam_cannon'); // welded on at spawn
+    const i = emptyInput();
+    i.commands = [{ c: 'equip', slot: 'R', weapon: null } as never];
+    const evs = simulate(s, i);
+    expect(s.mech.weapons.R.id).toBe('beam_cannon'); // still welded
+    expect(evs.some((e) => e.type === 'cmdFail')).toBe(true);
+  });
+});
+
+describe('missile detonates and deals damage', () => {
+  it('explodes with AoE on impact and hurts the target', () => {
+    const s = newRun('miss-boom');
+    s.mech.loadout = 'combat';
+    s.mech.weapons.S = weaponSlot('missile_rack');
+    const e = spawnEnemy(s, 'spitter', s.mech.pos.x, s.mech.pos.z + 40)!;
+    const hp0 = e.hp;
+    const evs = run(s, 60 * 4, () => {
+      const i = emptyInput();
+      i.fireS = true; i.aimX = s.mech.pos.x; i.aimZ = s.mech.pos.z + 40; i.aimY = 1.2;
+      return i;
+    });
+    expect(evs.some((x) => x.type === 'explosion')).toBe(true);
+    expect(e.hp < hp0 || e.dead).toBe(true);
+  });
+});
+
+describe('missile rack dumb-fires without a lock', () => {
+  it('launches at the crosshair when there is nothing to lock onto', () => {
+    const s = newRun('miss-dumb');
+    s.mech.loadout = 'combat';
+    s.mech.weapons.S = weaponSlot('missile_rack');
+    const before = s.mech.weapons.S.mag;
+    for (let t = 0; t < 8; t++) {
+      const i = emptyInput();
+      i.fireS = true; i.aimX = s.mech.pos.x; i.aimZ = s.mech.pos.z + 40; i.aimY = 1.2;
+      simulate(s, i);
+    }
+    expect(s.mech.weapons.S.mag).toBeLessThan(before); // fired despite no target
+  });
+});
+
+describe('grenade lands on the crosshair', () => {
+  it('detonates at the 3D aim point, not a fixed range beyond it', () => {
+    const s = newRun('c-nade');
+    combatReady(s);
+    s.mech.pos = { x: 0, z: 0 }; // open ground, no structures in the way
+    const aimX = 0, aimY = 1.2, aimZ = 45; // reticle 45m straight ahead on the ground
+    const events = run(s, 200, (t) => (t === 0
+      ? { ...emptyInput(), fireS: true, yaw: 0, aimX, aimY, aimZ, aimDist: aimZ }
+      : emptyInput()));
+    const boom = events.find((e) => e.type === 'explosion') as (SimEvent & { x: number; z: number }) | undefined;
+    expect(boom).toBeDefined();
+    expect(Math.hypot(boom!.x - aimX, boom!.z - aimZ)).toBeLessThan(4);
+  });
+});
 
 describe('locational damage — enemies', () => {
   it('skitter loses 2+ legs → drag-crawl at crawl speed, still alive and biting', () => {

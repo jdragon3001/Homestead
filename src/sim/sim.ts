@@ -4,8 +4,8 @@
 import { DATA } from '../core/data';
 import { seedRng } from '../core/rng';
 import type { GameState, Knobs } from './state';
-import { createRun, weaponSlot } from './state';
-import { damageMechPart } from './combat';
+import { createRun, weaponSlot, SIGNATURE_LOADOUT } from './state';
+import { damageMechPart, damageStructure } from './combat';
 import type { TickInput } from './input';
 import type { SimEvent } from './events';
 import { timeSystem, rollNightPlan } from './time';
@@ -127,10 +127,11 @@ function applyCommands(state: GameState, input: TickInput, events: SimEvent[]): 
       }
       case 'debugLoadout': {
         state.mech.loadout = 'combat';
-        state.mech.weapons.L = weaponSlot('autocannon');
-        state.mech.weapons.R = weaponSlot('scatter_cannon');
-        state.mech.weapons.S = weaponSlot('grenade_pod');
-        events.push({ type: 'log', msg: '[debug] combat loadout: AC / scatter / grenades (+flamer via debugFlamer)' });
+        const sig = SIGNATURE_LOADOUT[state.mech.chassis] ?? { L: 'autocannon', R: 'scatter_cannon', S: 'grenade_pod' };
+        state.mech.weapons.L = weaponSlot(sig.L);
+        state.mech.weapons.R = weaponSlot(sig.R);
+        state.mech.weapons.S = weaponSlot(sig.S);
+        events.push({ type: 'log', msg: `[debug] ${state.mech.chassis} signature loadout` });
         break;
       }
       case 'debugFlamer':
@@ -140,6 +141,17 @@ function applyCommands(state: GameState, input: TickInput, events: SimEvent[]): 
       case 'debugDamage': {
         const c = cmd as unknown as { part: string; amount: number };
         damageMechPart(state, c.part as never, c.amount, events);
+        break;
+      }
+      case 'debugWreck':
+        for (const s of state.structures) if (!s.destroyed) damageStructure(state, s, s.hp, events);
+        break;
+      case 'debugBoom': {
+        const m = state.mech, yaw = m.yaw;
+        for (let i = 0; i < 6; i++) {
+          const d = 12 + i * 9;
+          events.push({ type: 'explosion', x: m.pos.x + Math.sin(yaw) * d + ((i % 3) - 1) * 10, z: m.pos.z + Math.cos(yaw) * d, r: 7 });
+        }
         break;
       }
       case 'debugCredits':

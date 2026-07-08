@@ -2,12 +2,17 @@
 // Buttons queue serializable SimCommands — the UI never mutates state (§1.4).
 import { DATA } from '../core/data';
 import type { GameState } from '../sim/state';
+import { mdef } from '../sim/state';
 import type { InputManager } from './input';
 import { catalog } from '../sim/economy';
+import { mountableSlots, barnPoints } from '../sim/commands';
+import { FIXED_WEAPON } from '../sim/state';
 import { chassisTree, itemUnlocked } from '../sim/meta';
 
 const eco = DATA.economy;
 const W = DATA.world;
+// dev builds always; production needs ?admin=1 (mirrors main.ts adminOn)
+const ADMIN = new URLSearchParams(location.search).get('admin') === '1' || import.meta.env.DEV;
 
 export class ContextMenu {
   private panel: HTMLDivElement;
@@ -75,8 +80,8 @@ export class ContextMenu {
 
     this.head(`${s.credits} cr · food ${s.meatFood} meat${s.weakenedStacks > 0 ? ` · WEAKENED ×${s.weakenedStacks}` : ''}`);
 
-    // --- barn
-    if (near(W.playerFarm.barn.x, W.playerFarm.barn.z, 30)) {
+    // --- barn (player + any neighbor farm barn services the mech)
+    if (barnPoints().some((b) => near(b.x, b.z, 30))) {
       this.head('BARN');
       let missing = 0;
       for (const p of Object.values(s.mech.parts)) { if (p) missing += p.max - p.hp; }
@@ -92,14 +97,28 @@ export class ContextMenu {
       this.btn(`Swap to ${other.toUpperCase()} loadout (${eco.loadoutSwapS}s)`, s.mech.loadoutSwapT <= 0 ? () => q({ c: 'swapLoadout', mode: other }) : null);
       if (s.mech.loadoutSwapT > 0) this.note(`swapping… ${s.mech.loadoutSwapT.toFixed(0)}s`);
       this.head('equip (owned)');
+      const welded = FIXED_WEAPON[s.mech.chassis]; // welded slot can't be swapped
+      if (welded) this.note(`${welded.slot}: ${DATA.weapons[welded.id as keyof typeof DATA.weapons].name} — welded on`);
       for (const wid of s.ownedWeapons) {
         const def = DATA.weapons[wid as keyof typeof DATA.weapons];
-        if (def.slot === 'shoulder') this.btn(`S ← ${def.name}`, () => q({ c: 'equip', slot: 'S', weapon: wid }));
+        if (def.slot === 'shoulder') { if (welded?.slot !== 'S') this.btn(`S ← ${def.name}`, () => q({ c: 'equip', slot: 'S', weapon: wid })); }
         else if (def.slot === 'back') this.btn(`B ← ${def.name}`, () => q({ c: 'equip', slot: 'B', weapon: wid }));
         else {
-          this.btn(`L ← ${def.name}`, () => q({ c: 'equip', slot: 'L', weapon: wid }));
-          this.btn(`R ← ${def.name}`, () => q({ c: 'equip', slot: 'R', weapon: wid }));
+          if (welded?.slot !== 'L') this.btn(`L ← ${def.name}`, () => q({ c: 'equip', slot: 'L', weapon: wid }));
+          if (welded?.slot !== 'R') this.btn(`R ← ${def.name}`, () => q({ c: 'equip', slot: 'R', weapon: wid }));
         }
+      }
+      if (ADMIN) {
+        this.head('ADMIN — equip any (all mountable)');
+        const chassis = mdef(s.mech);
+        for (const wid of Object.keys(DATA.weapons)) {
+          const slots = mountableSlots(wid, chassis);
+          if (slots.length === 0) continue;
+          const def = DATA.weapons[wid as keyof typeof DATA.weapons];
+          for (const sl of slots) this.btn(`${sl} ← ${def.name}`, () => q({ c: 'adminEquip', slot: sl, weapon: wid }));
+        }
+        this.btn('clear S slot', () => q({ c: 'adminEquip', slot: 'S', weapon: null }));
+        this.btn('clear back slot', () => q({ c: 'adminEquip', slot: 'B', weapon: null }));
       }
       if (s.ownedChassis.length > 1) {
         this.head(`chassis (current: ${s.mech.chassis})`);

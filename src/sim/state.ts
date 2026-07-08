@@ -2,6 +2,7 @@
 import type { RngState } from '../core/rng';
 import { DATA, type WeaponId } from '../core/data';
 import type { Vec2 } from './world';
+import { resetStructureColliders } from './world';
 
 export interface Knobs {
   startingCredits: number;
@@ -63,6 +64,7 @@ export interface MechState {
   chassis: string;     // key into data/mechs.json
   pos: Vec2;
   yaw: number;
+  aimPitch: number;    // aim elevation radians (render: arm/gun elevation)
   heat: number;
   ventT: number;       // >0 while venting (manual or forced)
   forcedVent: boolean;
@@ -189,6 +191,49 @@ export interface TurretState {
   cooldownT: number;
 }
 
+// §13 destructible structures — barn/farmhouse/silo/waterTower. Take real HP damage
+// from explosives, stray fire, and adjacent enemy attacks; collapse into rubble at 0.
+export interface StructureState {
+  id: number;
+  kind: string;      // 'barn' | 'farmhouse' | 'silo' | 'waterTower'
+  x: number; z: number;
+  w: number; d: number;   // footprint for hit-testing
+  hp: number; max: number;
+  destroyed: boolean;
+}
+
+const STRUCTURE_HP: Record<string, number> = { barn: 700, farmhouse: 550, silo: 500, waterTower: 250 };
+
+/** Visual envelope height per building (walls + roof peak). SHARED by the aim raycast
+ *  (cameraRig: aim a wall, not the ground behind) and the bullet roof-cull (combat:
+ *  a round in the footprint below this height chips the wall). Must match the cube
+ *  shells in voxStructures so "crosshair on the building" always means "shot hits it". */
+export const STRUCTURE_HEIGHT: Record<string, number> = { barn: 16, farmhouse: 10, silo: 16, waterTower: 9 };
+
+/** Seed the player homestead's destructible buildings from world data. */
+export function seedStructures(startId: number): { structures: StructureState[]; nextId: number } {
+  resetStructureColliders(); // fresh world → all buildings block again
+  const W = DATA.world;
+  const farms = W.farms as unknown as Record<string, { x: number; z: number }>;
+  const fb = W.farmBuildings as unknown as { name: string; dx: number; dz: number; w: number; d: number }[];
+  let id = startId;
+  const structures: StructureState[] = [];
+  // every farm (player + all three neighbors) gets destructible barn/farmhouse/silo
+  for (const fname of ['player', 'north', 'east', 'west']) {
+    const f = farms[fname];
+    if (!f) continue;
+    for (const b of fb) {
+      const max = STRUCTURE_HP[b.name] ?? 800;
+      structures.push({ id: id++, kind: b.name, x: f.x + b.dx, z: f.z + b.dz, w: b.w, d: b.d, hp: max, max, destroyed: false });
+    }
+  }
+  for (const b of W.depotColliders) {
+    const max = STRUCTURE_HP[b.name] ?? 600;
+    structures.push({ id: id++, kind: b.name, x: W.depot.x + b.dx, z: W.depot.z + b.dz, w: b.w, d: b.d, hp: max, max, destroyed: false });
+  }
+  return { structures, nextId: id };
+}
+
 export interface NpcState {
   id: number;
   name: string;
@@ -250,6 +295,7 @@ export interface GameState {
   sprinklers: Sprinkler[];
   cattle: CattleState[];
   turrets: TurretState[];
+  structures: StructureState[];
   npcs: NpcState[];
   granary: Record<string, number>; // cropId → plots-worth of sale value pending
   meatFood: number;
@@ -308,6 +354,21 @@ export function isCrawling(mech: MechState): boolean {
   return p.lLeg.hp <= 0 || p.rLeg.hp <= 0;
 }
 
+// Each chassis's designed signature weapons (respecting shoulder mount-class gating).
+// Applied by the barn "combat loadout" quick-equip, not forced on spawn.
+export const SIGNATURE_LOADOUT: Record<string, { L: WeaponId; R: WeaponId | null; S: WeaponId | null }> = {
+  workhorse: { L: 'laser', R: 'autocannon', S: 'missile_rack' },
+  longstride: { L: 'arc_sword', R: 'minigun', S: 'grenade_pod' },
+  widow: { L: 'rocket_pod', R: 'flak_cannon', S: 'mortar' },
+  jackknife: { L: 'plasma_caster', R: 'beam_cannon', S: 'tesla_coil' },
+};
+
+// Weapons welded to a chassis: spawned equipped and NOT removable (they define the mech).
+// The Jackknife glass cannon's whole identity is the huge right-arm beam cannon.
+export const FIXED_WEAPON: Record<string, { slot: 'L' | 'R' | 'S'; id: WeaponId }> = {
+  jackknife: { slot: 'R', id: 'beam_cannon' },
+};
+
 export function createMech(pos: Vec2, chassis = 'workhorse'): MechState {
   const def = (DATA.mechs as Record<string, (typeof DATA.mechs)['workhorse']>)[chassis] ?? DATA.mechs.workhorse;
   const parts: MechState['parts'] = {
@@ -321,21 +382,25 @@ export function createMech(pos: Vec2, chassis = 'workhorse'): MechState {
     parts.lLeg2 = { hp: def.legHp, max: def.legHp };
     parts.rLeg2 = { hp: def.legHp, max: def.legHp };
   }
+  const weapons = {
+    L: weaponSlot('autocannon', def.ammoReserveMult),
+    R: weaponSlot(null),
+    S: weaponSlot(null),
+  };
+  const fixed = FIXED_WEAPON[chassis]; // welded signature weapon (e.g. Jackknife's beam cannon)
+  if (fixed) weapons[fixed.slot] = weaponSlot(fixed.id, def.ammoReserveMult);
   return {
     chassis,
     pos: { ...pos },
     yaw: 0,
+    aimPitch: 0,
     heat: 0,
     ventT: 0,
     forcedVent: false,
     braced: false,
     bracePressed: false,
     parts,
-    weapons: {
-      L: weaponSlot('autocannon', def.ammoReserveMult),
-      R: weaponSlot(null),
-      S: weaponSlot(null),
-    },
+    weapons,
     back: { id: null, cooldownT: 0, activeT: 0, shieldHp: 0, charges: 0 },
     loadout: 'work',
     loadoutSwapT: 0,
@@ -424,6 +489,7 @@ export function createRun(seed: string, knobs: Knobs, rng: RngState, startCredit
       fleeing: false,
     })),
     turrets: [],
+    structures: (() => { const r = seedStructures(nextId); nextId = r.nextId; return r.structures; })(),
     npcs: [
       { id: nextId++, name: 'Rosa', role: 'spouse', pos: { x: pf.farmhouse.x + 4, z: pf.farmhouse.z - 3 }, hp: 100, alive: true, inBunker: false, task: 'suite' },
       { id: nextId++, name: 'June', role: 'kid', pos: { x: pf.farmhouse.x - 5, z: pf.farmhouse.z + 2 }, hp: 60, alive: true, inBunker: false, task: 'chores' },
@@ -453,7 +519,7 @@ export function createRun(seed: string, knobs: Knobs, rng: RngState, startCredit
     metaUnlocked: [],
     mechSkills: [],
     buildingScars: 0,
-    ownedWeapons: ['autocannon'],
+    ownedWeapons: ['autocannon', 'laser', 'arc_sword', 'rocket_pod', 'flak_cannon', 'plasma_caster', 'beam_cannon', 'tesla_coil', 'minigun', 'missile_rack', 'grenade_pod', 'mortar'],
     ownedChassis: ['workhorse'],
     pendingOrders: [],
     freighterPresent: true, // day-1 landing: starter shopping before the first night

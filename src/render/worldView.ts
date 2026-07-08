@@ -6,7 +6,8 @@ import { roads } from '../sim/world';
 import { toon, toonRamp } from './toon';
 import { terrainHeight } from './terrain';
 import { mergeGeos } from './enemyView';
-import { bakeGeo } from './models';
+import { bakeGeo, type BakedModel } from './models';
+import { buildGeo, buildMesh } from './voxel';
 import { plankTexture, corrugatedTexture, shingleTexture, dirtTexture, concreteTexture } from './textures';
 
 const W = DATA.world;
@@ -55,7 +56,7 @@ function swapInScatter(
   olds: THREE.Object3D[],
   placements: Placement[],
   bakes: Promise<import('./models').BakedModel>[],
-  opts: { castShadow?: boolean; lightCast?: number } = {},
+  opts: { castShadow?: boolean; lightCast?: number; destructible?: string } = {},
 ): void {
   Promise.all(bakes)
     .then((models) => {
@@ -73,6 +74,7 @@ function swapInScatter(
           mesh.setMatrixAt(i, p.m);
           cast.copy(white).lerp(p.c, opts.lightCast ?? 0.3);
           mesh.setColorAt(i, cast);
+          if (opts.destructible) destructibles.push({ mesh, idx: i, x: p.m.elements[12]!, z: p.m.elements[14]!, kind: opts.destructible, dead: false });
         });
         g.add(mesh);
       });
@@ -84,39 +86,63 @@ function swapInScatter(
     .catch((err: unknown) => console.warn('scatter model swap failed, procedural stays', err));
 }
 
+// wrap our authored voxel geometry as a BakedModel so it drops into the scatter/prop swap paths
+function voxBaked(name: string): Promise<BakedModel> {
+  const geo = buildGeo(name);
+  if (!geo) return Promise.reject(new Error(`voxel model ${name} missing`));
+  return Promise.resolve({ geo, map: null } as BakedModel);
+}
+
+/** A voxel building model centred on (cx,cz) and floored on terrain; null if voxels not loaded yet. */
+function voxBuilding(name: string, cx: number, cz: number, extraScale: number): THREE.Mesh | null {
+  const m = buildMesh(name, extraScale);
+  if (!m) return null;
+  const b = new THREE.Box3().setFromObject(m);
+  m.position.set(cx - (b.min.x + b.max.x) / 2, terrainHeight(cx, cz) - b.min.y, cz - (b.min.z + b.max.z) / 2);
+  m.castShadow = true; m.receiveShadow = true;
+  return m;
+}
+
 function farmCompound(g: THREE.Group, fx: number, fz: number, interactive: boolean): void {
   const plank = plankTexture();
   const corr = corrugatedTexture();
-  // farmhouse: warm cream planks + shingle roof + porch + windows
-  const house = box(texToon(0xe8dcc0, plank, [3, 1]), 10, 5, 8, fx + 10, 2.5, fz + 25);
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(8, 4, 4), texToon(0xa8543a, shingleTexture(), [4, 2]));
-  roof.rotation.y = Math.PI / 4;
-  roof.position.set(fx + 10, 6.8, fz + 25);
-  roof.castShadow = true;
-  const porch = box(toon(0xcbb894), 6, 0.4, 3, fx + 10, 0.25, fz + 19.6);
-  const winMat = new THREE.MeshBasicMaterial({ color: 0xffdf9a });
-  winMat.name = 'window';
-  for (const [wx, wz] of [[fx + 7, fz + 21.05], [fx + 13, fz + 21.05]] as const) {
-    const win = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.8), winMat);
-    win.position.set(wx, 2.8, wz);
-    win.rotation.y = Math.PI;
-    g.add(win);
+  // farmhouse: voxel model when loaded, else procedural cream box + shingle cone
+  const houseVox = voxBuilding('farmhouse', fx + 10, fz + 25, 1.5);
+  const house: THREE.Mesh = houseVox ?? box(texToon(0xe8dcc0, plank, [3, 1]), 10, 5, 8, fx + 10, 2.5, fz + 25);
+  const roof: THREE.Object3D = houseVox
+    ? new THREE.Group() // roof is part of the voxel model
+    : (() => {
+        const r = new THREE.Mesh(new THREE.ConeGeometry(8, 4, 4), texToon(0xa8543a, shingleTexture(), [4, 2]));
+        r.rotation.y = Math.PI / 4; r.position.set(fx + 10, 6.8, fz + 25); r.castShadow = true; return r;
+      })();
+  const porch = houseVox ? new THREE.Group() : box(toon(0xcbb894), 6, 0.4, 3, fx + 10, 0.25, fz + 19.6);
+  if (!houseVox) {
+    const winMat = new THREE.MeshBasicMaterial({ color: 0xffdf9a });
+    winMat.name = 'window';
+    for (const [wx, wz] of [[fx + 7, fz + 21.05], [fx + 13, fz + 21.05]] as const) {
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.8), winMat);
+      win.position.set(wx, 2.8, wz);
+      win.rotation.y = Math.PI;
+      g.add(win);
+    }
   }
-  // barn: big, red planks, gambrel-ish roof, mech-sized door frame
-  const barn = box(texToon(0xb03a30, plank, [5, 2]), 16, 10, 14, fx - 40, 5, fz);
-  const barnRoof = new THREE.Mesh(
-    new THREE.CylinderGeometry(8, 8, 16.5, 8, 1, false, 0, Math.PI),
-    texToon(0x8a2a24, corr, [6, 2]),
-  );
-  barnRoof.rotation.z = Math.PI / 2;
-  barnRoof.position.set(fx - 40, 10, fz);
-  barnRoof.castShadow = true;
-  const doorFrame = box(toon(0xe8dcc0), 8.4, 8.4, 0.4, fx - 40, 4.2, fz + 7.1);
-  const doorDark = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 7.8), new THREE.MeshBasicMaterial({ color: 0x1c1410 }));
-  doorDark.position.set(fx - 40, 3.9, fz + 7.32);
+  // barn: voxel model when loaded (barn_open = player, doors cut so the armory shows through),
+  // else the procedural red box + gambrel roof + door frame.
+  const barnVox = voxBuilding(interactive ? 'barn_open' : 'barn', fx - 40, fz, 3.6);
+  const barn: THREE.Mesh = barnVox ?? box(texToon(0xb03a30, plank, [5, 2]), 16, 10, 14, fx - 40, 5, fz);
+  if (interactive) barn.name = 'playerBarnShell'; // renderer hides this during the loadout-bay showroom
+  const barnRoof: THREE.Object3D = barnVox ? new THREE.Group() : (() => {
+    const r = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 16.5, 8, 1, false, 0, Math.PI), texToon(0x8a2a24, corr, [6, 2]));
+    r.rotation.z = Math.PI / 2; r.position.set(fx - 40, 10, fz); r.castShadow = true; return r;
+  })();
+  const doorFrame: THREE.Object3D = barnVox ? new THREE.Group() : box(toon(0xe8dcc0), 8.4, 8.4, 0.4, fx - 40, 4.2, fz + 7.1);
+  const doorDark: THREE.Object3D = barnVox ? new THREE.Group() : (() => {
+    const dd = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 7.8), new THREE.MeshBasicMaterial({ color: 0x1c1410 }));
+    dd.position.set(fx - 40, 3.9, fz + 7.32); return dd;
+  })();
   doorDark.visible = !interactive; // player barn stands open — armory inside
-  const trimX = box(toon(0xe8dcc0), 0.5, 10, 0.5, fx - 48.2, 5, fz + 7.2);
-  const trimX2 = box(toon(0xe8dcc0), 0.5, 10, 0.5, fx - 31.8, 5, fz + 7.2);
+  const trimX: THREE.Object3D = barnVox ? new THREE.Group() : box(toon(0xe8dcc0), 0.5, 10, 0.5, fx - 48.2, 5, fz + 7.2);
+  const trimX2: THREE.Object3D = barnVox ? new THREE.Group() : box(toon(0xe8dcc0), 0.5, 10, 0.5, fx - 31.8, 5, fz + 7.2);
   // silo: corrugated cylinder + cap
   const silo = new THREE.Mesh(new THREE.CylinderGeometry(3.5, 3.5, 14, 12), texToon(0xc9cfd4, corr, [4, 3]));
   silo.position.set(fx - 15, 7, fz - 20);
@@ -226,7 +252,36 @@ function farmCompound(g: THREE.Group, fx: number, fz: number, interactive: boole
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffe2a0 }));
     bulb.name = 'window'; // joins the night-glow toggle
     bulb.position.set(bx, 7.35, bz - 2);
-    room.add(floor, backWall, leftWall, rightWall, pegboard, benchTop, vise, toolbox, barrel, cord, bulb);
+    // --- service bay: the pad the mech stands on, an overhead gantry, floor hazard chevrons ---
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(3.7, 4.1, 0.3, 18), toon(0x2c2f33));
+    pad.position.set(bx, 0.15, bz);
+    const padRim = new THREE.Mesh(new THREE.TorusGeometry(3.8, 0.13, 6, 26), new THREE.MeshBasicMaterial({ color: 0xd8b04a }));
+    padRim.rotation.x = Math.PI / 2; padRim.position.set(bx, 0.3, bz);
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(15.8, 13.8), toon(0x33281e)); // caps the bay so daylight doesn't streak in
+    ceil.rotation.x = Math.PI / 2; ceil.position.set(bx, 9.5, bz);
+    const gantry = box(toon(0x3a3d42), 13.6, 0.5, 0.6, bx, 8.7, bz - 1);
+    const gcolL = box(toon(0x3a3d42), 0.4, 8.7, 0.4, bx - 6.7, 4.35, bz - 1);
+    const gcolR = box(toon(0x3a3d42), 0.4, 8.7, 0.4, bx + 6.7, 4.35, bz - 1);
+    const bay = new THREE.Group();
+    for (const gx of [-3.6, 3.6]) {         // gantry lamp housings + glowing lens
+      bay.add(box(toon(0x24262a), 0.8, 0.34, 0.8, bx + gx, 8.42, bz - 1));
+      const lens = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), new THREE.MeshBasicMaterial({ color: 0xffe6ac }));
+      lens.name = 'window'; lens.rotation.x = -Math.PI / 2; lens.position.set(bx + gx, 8.24, bz - 1);
+      bay.add(lens);
+    }
+    const chevMat = new THREE.MeshBasicMaterial({ color: 0xcf9a34 });
+    for (let ci = 0; ci < 3; ci++) {        // hazard chevrons on the floor leading to the pad
+      const ch = new THREE.Mesh(new THREE.PlaneGeometry(5.4 - ci * 0.5, 0.5), chevMat);
+      ch.rotation.x = -Math.PI / 2; ch.position.set(bx, 0.08, bz + 4.6 + ci * 0.85);
+      bay.add(ch);
+    }
+    // fat power cables snaking from the wall to the pad
+    for (const cx of [-1.4, 1.4]) {
+      const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 6, 6), toon(0x1e1e22));
+      cable.rotation.z = Math.PI / 2 + 0.12; cable.position.set(bx + cx, 0.28, bz - 3.6);
+      bay.add(cable);
+    }
+    room.add(floor, backWall, leftWall, rightWall, ceil, pegboard, benchTop, vise, toolbox, barrel, cord, bulb, pad, padRim, gantry, gcolL, gcolR, bay);
     g.add(room);
   }
   if (interactive) { // §13 scars track the PLAYER homestead only
@@ -238,33 +293,42 @@ function farmCompound(g: THREE.Group, fx: number, fz: number, interactive: boole
   // GFX-3 dressing: the details that make it a home, not a box kit
   const trim = toon(0xf0e6ce);
   // farmhouse: chimney, porch roof on posts, front door, window frames, gable trim
-  const chimney = box(texToon(0x9a6a52, plankTexture(), [1, 2]), 1.3, 4.4, 1.3, fx + 13.2, 7.4, fz + 26.6);
-  const porchRoof = new THREE.Mesh(new THREE.BoxGeometry(7, 0.3, 3.6), texToon(0xa8543a, shingleTexture(), [3, 1]));
-  porchRoof.position.set(fx + 10, 4.6, fz + 19.8);
-  porchRoof.rotation.x = 0.18;
-  porchRoof.castShadow = true;
-  g.add(porchRoof);
-  for (const px of [-2.9, 2.9]) g.add(box(trim, 0.28, 4.1, 0.28, fx + 10 + px, 2.1, fz + 18.6));
-  const frontDoor = box(toon(0x7a4a30), 1.5, 2.6, 0.15, fx + 10, 1.3, fz + 21.08);
-  for (const [wx] of [[-3], [3]] as const) {
-    g.add(box(trim, 2.0, 0.18, 0.2, fx + 10 + wx, 3.85, fz + 21.1)); // header
-    g.add(box(trim, 2.0, 0.18, 0.2, fx + 10 + wx, 1.75, fz + 21.1)); // sill
-    g.add(box(toon(0x476a4a), 0.4, 1.9, 0.14, fx + 10 + wx - 1.15, 2.8, fz + 21.08)); // shutters
-    g.add(box(toon(0x476a4a), 0.4, 1.9, 0.14, fx + 10 + wx + 1.15, 2.8, fz + 21.08));
+  // (skipped when the voxel farmhouse is in — the model already carries these details)
+  const chimney: THREE.Object3D = houseVox ? new THREE.Group() : box(texToon(0x9a6a52, plankTexture(), [1, 2]), 1.3, 4.4, 1.3, fx + 13.2, 7.4, fz + 26.6);
+  const frontDoor: THREE.Object3D = houseVox ? new THREE.Group() : box(toon(0x7a4a30), 1.5, 2.6, 0.15, fx + 10, 1.3, fz + 21.08);
+  if (!houseVox) {
+    const porchRoof = new THREE.Mesh(new THREE.BoxGeometry(7, 0.3, 3.6), texToon(0xa8543a, shingleTexture(), [3, 1]));
+    porchRoof.position.set(fx + 10, 4.6, fz + 19.8);
+    porchRoof.rotation.x = 0.18;
+    porchRoof.castShadow = true;
+    g.add(porchRoof);
+    for (const px of [-2.9, 2.9]) g.add(box(trim, 0.28, 4.1, 0.28, fx + 10 + px, 2.1, fz + 18.6));
+    for (const [wx] of [[-3], [3]] as const) {
+      g.add(box(trim, 2.0, 0.18, 0.2, fx + 10 + wx, 3.85, fz + 21.1)); // header
+      g.add(box(trim, 2.0, 0.18, 0.2, fx + 10 + wx, 1.75, fz + 21.1)); // sill
+      g.add(box(toon(0x476a4a), 0.4, 1.9, 0.14, fx + 10 + wx - 1.15, 2.8, fz + 21.08)); // shutters
+      g.add(box(toon(0x476a4a), 0.4, 1.9, 0.14, fx + 10 + wx + 1.15, 2.8, fz + 21.08));
+    }
   }
-  // barn: X cross-brace, hayloft door, ridge cap, lantern
-  const braceMat = toon(0xe8dcc0);
-  for (const rot of [0.62, -0.62]) {
-    const brace = box(braceMat, 0.4, 9.5, 0.24, fx - 40, 4.4, fz + 7.18);
-    brace.rotation.z = rot;
-    g.add(brace);
+  // barn: X cross-brace, hayloft door, ridge cap, lantern — skipped for the voxel barn (model bakes these in)
+  let loft: THREE.Object3D = new THREE.Group();
+  let ridge: THREE.Object3D = new THREE.Group();
+  let lantern: THREE.Object3D = new THREE.Group();
+  if (!barnVox) {
+    const braceMat = toon(0xe8dcc0);
+    for (const rot of [0.62, -0.62]) {
+      const brace = box(braceMat, 0.4, 9.5, 0.24, fx - 40, 4.4, fz + 7.18);
+      brace.rotation.z = rot;
+      g.add(brace);
+    }
+    loft = box(toon(0x5a3a28), 2.4, 2.2, 0.2, fx - 40, 8.6, fz + 7.15);
+    g.add(box(trim, 3.0, 0.3, 0.3, fx - 40, 9.9, fz + 7.15));
+    ridge = box(toon(0x6a201c), 0.8, 0.5, 17, fx - 40, 14.05, fz);
+    const lant = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd890 }));
+    lant.name = 'window'; // rides the night-glow toggle
+    lant.position.set(fx - 44.6, 6.9, fz + 7.3);
+    lantern = lant;
   }
-  const loft = box(toon(0x5a3a28), 2.4, 2.2, 0.2, fx - 40, 8.6, fz + 7.15);
-  g.add(box(trim, 3.0, 0.3, 0.3, fx - 40, 9.9, fz + 7.15));
-  const ridge = box(toon(0x6a201c), 0.8, 0.5, 17, fx - 40, 14.05, fz);
-  const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffd890 }));
-  lantern.name = 'window'; // rides the night-glow toggle
-  lantern.position.set(fx - 44.6, 6.9, fz + 7.3);
   // silo: hoop bands + ladder + fill chute
   const bandMat = toon(0x7d858e);
   for (let b = 0; b < 4; b++) {
@@ -312,6 +376,7 @@ function farmCompound(g: THREE.Group, fx: number, fz: number, interactive: boole
   mill.add(fan, vane);
   mill.position.set(fx + 32, terrainHeight(fx + 32, fz - 18), fz - 18);
   g.add(mill);
+  windmills.push({ group: mill, x: mill.position.x, z: mill.position.z, dead: false });
   // stacked hay by the barn + feed troughs in the paddock
   const hayTex = toon(0xdfb84f);
   const bale2 = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 1.6, 10), hayTex);
@@ -421,12 +486,8 @@ function scatterProps(g: THREE.Group): void {
   // full-canopy tree mix (Quaternius, CC0): stylized pine + broadleaf + birch —
   // brightened on bake so the valley reads lush, not muddy
   swapInScatter(g, [trunks, can1, can2, can3], treePlacements, [
-    bakeGeo('pine_c', { height: 13, colorScale: 1.3 }),
-    bakeGeo('trees_group', { height: 11.5, node: 'NormalTree_5', colorScale: 1.3 }),
-    bakeGeo('trees_group', { height: 13, node: 'NormalTree_4', colorScale: 1.3 }),
-    bakeGeo('trees_group', { height: 12, node: 'NormalTree_2', colorScale: 1.3 }),
-    bakeGeo('trees_group', { height: 13.5, node: 'NormalTree_3', colorScale: 1.3 }),
-  ], { lightCast: 0.12 });
+    voxBaked('pine'), voxBaked('tree'), voxBaked('tree'), voxBaked('pine'), voxBaked('tree'),
+  ], { lightCast: 0.12, destructible: 'tree' });
 
   // grass tufts: 3 thin crossed cones merged, ~4500 instances, hue matches terrain patches
   const blade = () => {
@@ -545,9 +606,10 @@ function scatterProps(g: THREE.Group): void {
     const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
     if (!clearOf(x, z, 110) || !roadClear(x, z)) continue;
     const s = 0.5 + prnd() * 1.8;
-    m4.makeRotationFromEuler(new THREE.Euler(prnd() * 0.6, prnd() * Math.PI, prnd() * 0.6));
-    m4.scale(new THREE.Vector3(s, s * 0.7, s));
-    m4.setPosition(x, terrainHeight(x, z) - 0.3, z);
+    // yaw-only: the voxel rock is flat-bottomed, so X/Z tilt would pitch it into the ground sideways
+    m4.makeRotationY(prnd() * Math.PI * 2);
+    m4.scale(new THREE.Vector3(s, s * (0.7 + prnd() * 0.4), s));
+    m4.setPosition(x, terrainHeight(x, z) - 0.15, z); // sit on the ground, slight embed
     rocks.setMatrixAt(rp, m4);
     col.setHex(0x8a8577).offsetHSL((prnd() - 0.5) * 0.03, 0, (prnd() - 0.5) * 0.16);
     rocks.setColorAt(rp, col);
@@ -556,9 +618,7 @@ function scatterProps(g: THREE.Group): void {
   }
   rocks.count = rp;
   g.add(rocks);
-  swapInScatter(g, [rocks], rockPlacements,
-    [1, 2, 3, 4, 5].map((i) => bakeGeo('rocks_b', { height: 2.2, node: `Rock_${i}` })),
-    { lightCast: 0.45 });
+  swapInScatter(g, [rocks], rockPlacements, [voxBaked('rock')], { lightCast: 0.45, destructible: 'rock' });
 
   // power poles along roads
   const poleMat = toon(0x6b5233);
@@ -581,11 +641,95 @@ function scatterProps(g: THREE.Group): void {
 // --- §13 destructibles registry (render-only cosmetic state, rebuilt with the scene)
 export interface FencePiece { mesh: THREE.Mesh; x: number; z: number; broken: boolean }
 export const fencePieces: FencePiece[] = [];
+export const windmills: { group: THREE.Group; x: number; z: number; dead: boolean }[] = [];
+
+/** Player fire / blasts topple fence rails + windmills under the crosshair (render-only,
+ *  same cosmetic model as trees/rocks). Returns hit positions for debris bursts. */
+export function breakPropsInRadius(x: number, z: number, r: number): { x: number; z: number; kind: string }[] {
+  const hit: { x: number; z: number; kind: string }[] = [];
+  const r2 = r * r;
+  for (const fp of fencePieces) {
+    if (fp.broken) continue;
+    if ((fp.x - x) * (fp.x - x) + (fp.z - z) * (fp.z - z) > r2) continue;
+    fp.broken = true;
+    const h = Math.sin(fp.x * 12.9898 + fp.z * 78.233) * 43758.5453;
+    const rr = h - Math.floor(h);
+    fp.mesh.rotation.x += 0.9 + rr * 0.8;
+    fp.mesh.rotation.z += (rr - 0.5) * 0.7;
+    fp.mesh.position.y = 0.12;
+    hit.push({ x: fp.x, z: fp.z, kind: 'fence' });
+  }
+  const wr = r + 2; // the tower is tall — a near miss at its base still fells it
+  for (const w of windmills) {
+    if (w.dead) continue;
+    if ((w.x - x) * (w.x - x) + (w.z - z) * (w.z - z) > wr * wr) continue;
+    w.dead = true;
+    w.group.rotation.z = 1.45; // topple over
+    w.group.position.y -= 1.6;
+    hit.push({ x: w.x, z: w.z, kind: 'windmill' });
+  }
+  return hit;
+}
 export const scarables: { mesh: THREE.Mesh; boards: THREE.Group }[] = [];
+// §13 destructible buildings: when a structure collapses we hide every world-prop
+// mesh inside its footprint (robust vs. naming — catches braces, bands, trim, etc.),
+// leaving the physics debris chunks as the rubble. Done once per collapse.
+let worldRoot: THREE.Group | null = null;
+const collapsedStructures = new Set<number>();
+
+// Destructible scatter (trees, rocks): an explosion hides the instance + spawns debris.
+interface Destr { mesh: THREE.InstancedMesh; idx: number; x: number; z: number; kind: string; dead: boolean }
+const destructibles: Destr[] = [];
+const ZERO_MAT = new THREE.Matrix4().makeScale(0, 0, 0);
+
+/** Blast-destroy scatter instances (trees/rocks) in a radius; returns positions+kinds for debris. */
+export function destroyScatterInRadius(x: number, z: number, r: number): { x: number; z: number; kind: string }[] {
+  const hit: { x: number; z: number; kind: string }[] = [];
+  for (const d of destructibles) {
+    if (d.dead) continue;
+    if ((d.x - x) * (d.x - x) + (d.z - z) * (d.z - z) > r * r) continue;
+    d.dead = true;
+    d.mesh.setMatrixAt(d.idx, ZERO_MAT);
+    d.mesh.instanceMatrix.needsUpdate = true;
+    hit.push({ x: d.x, z: d.z, kind: d.kind });
+  }
+  return hit;
+}
 
 /** Cosmetic world damage: vermin smash fence pieces they touch; buildings darken + get
  *  boarded up as state.buildingScars accrues (§13 damage-decal tier). */
-export function syncWorldDamage(state: { enemies: { pos: { x: number; z: number }; dead: boolean; flying: boolean; burrow: string }[]; buildingScars: number }): void {
+/** Hide the pretty intact structure meshes in a footprint (called when its cube shell takes over). */
+const _hsbBox = new THREE.Box3();
+export function hideStructureBodies(cx: number, cz: number, w: number, d: number): void {
+  if (!worldRoot) return;
+  const hx = w / 2, hz = d / 2;
+  for (const o of worldRoot.children) {
+    if (!o.visible || o.name === 'armoryRoom' || (o as THREE.InstancedMesh).isInstancedMesh) continue; // keep the bay + tree/rock fields
+    _hsbBox.setFromObject(o);
+    if (!isFinite(_hsbBox.min.x) || _hsbBox.min.y > 20) continue; // skip the sky dome / rift (tall origin)
+    if (_hsbBox.max.x - _hsbBox.min.x > 30 || _hsbBox.max.z - _hsbBox.min.z > 30) continue; // roads/fields, not a building
+    const ox = (_hsbBox.min.x + _hsbBox.max.x) / 2, oz = (_hsbBox.min.z + _hsbBox.max.z) / 2;
+    // hide if the mesh's world bbox is centered in the footprint, or the footprint centre lands inside it
+    const inFootprint = Math.abs(ox - cx) <= hx + 2 && Math.abs(oz - cz) <= hz + 2;
+    const containsCentre = cx >= _hsbBox.min.x - 1 && cx <= _hsbBox.max.x + 1 && cz >= _hsbBox.min.z - 1 && cz <= _hsbBox.max.z + 1;
+    if (inFootprint || containsCentre) o.visible = false;
+  }
+}
+
+export function syncWorldDamage(state: { enemies: { pos: { x: number; z: number }; dead: boolean; flying: boolean; burrow: string }[]; buildingScars: number; structures?: { id: number; kind: string; x: number; z: number; w: number; d: number; destroyed: boolean }[] }): void {
+  // collapsed buildings vanish; the physics debris burst (renderer) is their rubble.
+  // hide every world-prop mesh inside the footprint (+margin) once, when it collapses.
+  if (state.structures && worldRoot) {
+    for (const s of state.structures) {
+      if (!s.destroyed || collapsedStructures.has(s.id)) continue;
+      collapsedStructures.add(s.id);
+      const hx = s.w / 2 + 3, hz = s.d / 2 + 3;
+      for (const o of worldRoot.children) {
+        const p = o.position;
+        if (p.y < 20 && Math.abs(p.x - s.x) <= hx && Math.abs(p.z - s.z) <= hz) o.visible = false;
+      }
+    }
+  }
   for (const fp of fencePieces) {
     if (fp.broken) continue;
     for (const e of state.enemies) {
@@ -616,8 +760,12 @@ export function syncWorldDamage(state: { enemies: { pos: { x: number; z: number 
 
 export function buildWorld(): THREE.Group {
   fencePieces.length = 0;
+  windmills.length = 0;
   scarables.length = 0;
+  collapsedStructures.clear();
+  destructibles.length = 0;
   const g = new THREE.Group();
+  worldRoot = g;
 
   // dirt roads (textured strips draped just above the flattened terrain)
   for (const s of roads()) {

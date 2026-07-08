@@ -2,7 +2,9 @@
 import * as THREE from 'three';
 import { DATA } from '../core/data';
 import type { GameState } from '../sim/state';
+import { STRUCTURE_HEIGHT } from '../sim/state';
 import { terrainHeight } from './terrain';
+import { rayBoxMidChord } from './rayBox';
 
 const C = DATA.world.camera;
 
@@ -18,6 +20,7 @@ export class CameraRig {
   /** Death-cam: slow orbit around the wreck while the results screen waits. */
   cinematic = false;
   lastAimDist = 40; // meters to the reticle ground point (mortar input)
+  lastAim = new THREE.Vector3(0, 1.2, 40); // 3D world point under the reticle (rounds aim here)
   private ray = new THREE.Raycaster();
   private trauma = 0; // screen shake budget (§3.1) fed by combat (P3)
   shakeScale = 1; // user slider (P7 settings)
@@ -37,16 +40,38 @@ export class CameraRig {
       -Math.sin(this.pitch),
       Math.cos(this.yaw) * Math.cos(this.pitch),
     );
-    // vermin body height above local terrain — 2 refinement passes for hills
-    let t = 60;
-    for (let pass = 0; pass < 2; pass++) {
-      const gx = o.x + dir.x * t, gz = o.z + dir.z * t;
-      const planeY = terrainHeight(gx, gz) + 1.2;
-      t = dir.y < -0.02 ? (planeY - o.y) / dir.y : 60;
-      t = Math.max(10, Math.min(150, t));
+    // base aim: a FAR point along the crosshair ray so distant shots stay parallel to the
+    // reticle instead of drifting sideways. Nearer ground / structure / enemy hits override it.
+    let t = 320;
+    if (dir.y < -0.02) { // ray descends → converge on the ground hit (4 passes for slopes)
+      for (let pass = 0; pass < 4; pass++) {
+        const gx = o.x + dir.x * t, gz = o.z + dir.z * t;
+        const planeY = terrainHeight(gx, gz) + 1.2;
+        t = Math.max(6, Math.min(320, (planeY - o.y) / dir.y));
+      }
     }
-    const tx = o.x + dir.x * t;
-    const tz = o.z + dir.z * t;
+    for (const s of state.structures) { // a cube-building face beats the ground behind it
+      if (s.destroyed) continue;
+      const st = rayBoxMidChord(o.x, o.y, o.z, dir.x, dir.y, dir.z, s.x, s.z, s.w, s.d, STRUCTURE_HEIGHT[s.kind] ?? 8);
+      if (st !== null && st < t) t = st;
+    }
+    let tx = o.x + dir.x * t, tz = o.z + dir.z * t, ty = o.y + dir.y * t; // 3D reticle point (rises when aiming up)
+    // enemy-aware snap: if a live enemy sits under the reticle ray, aim at IT, not the
+    // ground behind it — this is what makes rounds land exactly on the target under the dot.
+    const hyp = Math.hypot(dir.x, dir.z) || 1;
+    const rx = dir.x / hyp, rz = dir.z / hyp;
+    let bestPerp = Infinity;
+    for (const e of state.enemies) {
+      if (e.dead || e.burrow === 'under' || e.burrow === 'tremor') continue;
+      const relx = e.pos.x - o.x, relz = e.pos.z - o.z;
+      const along = relx * rx + relz * rz;
+      if (along < 6 || along > t + 30) continue;                 // in front, near the aim depth
+      const perp = Math.abs(relx * rz - relz * rx);              // ⟂ distance to the ray
+      const edef = DATA.enemies[e.kind as keyof typeof DATA.enemies] as { radiusM?: number };
+      if (perp > (edef?.radiusM ?? 1) + 2) continue;             // must be under the crosshair
+      if (perp < bestPerp) { bestPerp = perp; tx = e.pos.x; tz = e.pos.z; ty = 1.6; }
+    }
+    this.lastAim.set(tx, ty, tz);
     this.lastAimDist = Math.hypot(tx - p.x, tz - p.z);
     if (this.lastAimDist < 4) return this.yaw; // aiming at own feet: keep camera yaw
     return Math.atan2(tx - p.x, tz - p.z);

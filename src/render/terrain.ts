@@ -62,7 +62,7 @@ export function terrainHeight(x: number, z: number): number {
 /** Displaced, vertex-colored terrain mesh replacing the flat disc. */
 export function buildTerrain(): THREE.Mesh {
   const size = (R + 60) * 2;
-  const seg = 120; // 5.5m grid — height field is low-frequency; 240 cost ~8ms GPU for nothing
+  const seg = 168; // tighter grid → normals track the hills better, less flat cel-banding
   const geo = new THREE.PlaneGeometry(size, size, seg, seg);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes['position'] as THREE.BufferAttribute;
@@ -88,6 +88,11 @@ export function buildTerrain(): THREE.Mesh {
     // meadow patches: second octave of hue drift so fields don't read flat
     const n2 = Math.sin(x * 0.0071 + 2.0) * Math.cos(z * 0.0064 - 1.2);
     c.offsetHSL(n2 * 0.012, n2 * 0.05, n2 * 0.02);
+    // cheap vertex AO: darken hollows (below their neighbours) so the ground has depth
+    const d = 7;
+    const hAvg = (terrainHeight(x + d, z) + terrainHeight(x - d, z) + terrainHeight(x, z + d) + terrainHeight(x, z - d)) * 0.25;
+    const ao = Math.max(0.74, Math.min(1.05, 1 + (h - hAvg) * 0.16));
+    c.multiplyScalar(ao);
     colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));

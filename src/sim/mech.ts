@@ -86,6 +86,9 @@ export function mechSystem(s: GameState, input: TickInput, dt: number, events: S
     } else {
       m.yaw = input.yaw;
     }
+    // elevation the guns actually fire at (muzzle→reticle), so the arms point where rounds go
+    const dxz = Math.hypot(input.aimX - m.pos.x, input.aimZ - m.pos.z) || 1;
+    m.aimPitch = Math.atan2(input.aimY - 4.7, dxz);
     const mag = Math.hypot(input.moveX, input.moveZ);
     m.overdriving = false;
     if (mag > 0.01 && m.loadoutSwapT <= 0 && !m.braced && m.staggerT <= 0) {

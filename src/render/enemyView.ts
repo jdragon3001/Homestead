@@ -5,7 +5,7 @@ import { DATA } from '../core/data';
 import type { GameState } from '../sim/state';
 import { toonRamp } from './toon';
 import { terrainHeight } from './terrain';
-import { bakeGeo } from './models';
+import { loadVoxels, buildGeo } from './voxel';
 
 const MAX = DATA.spawn.concurrentCap + 50;
 
@@ -332,23 +332,21 @@ export class EnemyView {
     this.meshes['big_one'] = mk(bigOneGeo(), 0xc0d0c0);
     this.meshes['__mound'] = mk(moundGeo(), 0x7a5a3a);
 
-    // stream in the CC0 models; swap geometry (and atlas) in place when ready
-    for (const [kind, cfg] of Object.entries(MODEL_LOOK)) {
-      bakeGeo(cfg.model, { height: cfg.height, yaw: cfg.yaw, tint: cfg.tint, colorScale: cfg.colorScale, pose: cfg.pose })
-        .then(({ geo, map }) => {
+    // swap in our authored voxel geometry (owns its palette) — replaces the CC0 GLBs
+    loadVoxels()
+      .then(() => {
+        for (const kind of Object.keys(this.meshes)) {
+          if (kind === '__mound') continue;
+          const geo = buildGeo(kind);
+          if (!geo) continue;
           const mesh = this.meshes[kind];
-          if (!mesh) return;
+          if (!mesh) continue;
           mesh.geometry.dispose();
           mesh.geometry = geo;
-          if (map) {
-            const mat = mesh.material as THREE.MeshToonMaterial;
-            mat.map = map;
-            mat.needsUpdate = true;
-          }
-          this.base[kind] = 0xf4f4f4; // model owns its palette; keep damage flash headroom
-        })
-        .catch((err: unknown) => console.warn(`enemy model ${cfg.model} failed, procedural fallback stays`, err));
-    }
+          this.base[kind] = 0xffffff; // voxel owns its palette; white keeps damage-flash headroom
+        }
+      })
+      .catch((err: unknown) => console.warn('voxel enemy geo failed, procedural fallback stays', err));
   }
 
   sync(state: GameState, timeS: number): void {

@@ -6,6 +6,7 @@ import { toon } from './toon';
 import { terrainHeight } from './terrain';
 import { isCrawling } from '../sim/state';
 import { loadSkinned, findClip } from './models';
+import { buildRig, voxelMaterial, buildMesh } from './voxel';
 
 export interface MechView {
   root: THREE.Group;
@@ -63,6 +64,207 @@ export function slab(w: number, h: number, d: number, color: number, r?: number)
 }
 
 export function buildMech(chassis = 'workhorse'): MechView {
+  const rig = buildRig('mech_' + chassis, voxelMaterial());
+  if (!rig) return buildMechProcedural(chassis);
+  const rigScale = rig.scale;
+  const look = CHASSIS_LOOK[chassis] ?? CHASSIS_LOOK['workhorse']!;
+  const root = new THREE.Group();
+
+  // wrap each rig part in an animatable group positioned at its pivot
+  const groups: Record<string, THREE.Group> = {};
+  const armInner: Record<string, THREE.Group> = {};
+  for (const [name, mesh] of Object.entries(rig.parts)) {
+    const g = new THREE.Group();
+    g.position.copy(mesh.position);
+    mesh.position.set(0, 0, 0);
+    if (name === 'lArm' || name === 'rArm') {
+      const inner = new THREE.Group();
+      inner.add(mesh);
+      g.add(inner);
+      armInner[name === 'lArm' ? 'L' : 'R'] = inner;
+      // muzzle marker for fxView (front of the weapon arm)
+      const barrel = new THREE.Object3D();
+      barrel.name = 'barrel';
+      barrel.position.set(0, -1.9, 2.7);
+      inner.add(barrel);
+    } else {
+      g.add(mesh);
+    }
+    root.add(g);
+    groups[name] = g;
+  }
+  const cab = groups['cab']!;
+  const legGroups: Record<string, THREE.Group> = {};
+  for (const k of ['lLeg', 'rLeg', 'lLeg2', 'rLeg2']) if (groups[k]) legGroups[k] = groups[k]!;
+  const parts: Record<string, THREE.Group> = { cab, lArm: groups['lArm']!, rArm: groups['rArm']!, ...legGroups };
+
+  // night headlamp: warm spot from the cab + a glow puck the bloom catches
+  const lampMat = new THREE.MeshBasicMaterial({ color: 0xffe2a8 });
+  lampMat.name = 'headlamp';
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), lampMat);
+  lamp.position.set(0, look.cabY + 0.6, 1.6);
+  cab.add(lamp);
+  const headBeam = new THREE.SpotLight(0xffdf9e, 0, 55, 0.52, 0.45, 1.2);
+  headBeam.position.set(0, look.cabY + 0.8, 1.5);
+  const headTarget = new THREE.Object3D();
+  headTarget.position.set(0, 0.5, 18);
+  cab.add(headBeam, headTarget);
+  headBeam.target = headTarget;
+  const lampBase = new THREE.Color(0xffe2a8);
+  function setNight(amount: number): void {
+    lampMat.color.copy(lampBase).multiplyScalar(0.55 + amount * 2.6);
+    headBeam.intensity = amount * 240;
+    headBeam.visible = amount > 0.05;
+  }
+
+  // dynamic weapon mounting: the equipped id in each slot becomes a voxel weapon model
+  const WEAPON_VOX: Record<string, string> = {
+    autocannon: 'machinegun', minigun: 'machinegun', scatter_cannon: 'flak', flamer: 'flamer',
+    ripper_saw: 'sword', pilot_shotgun: 'machinegun', grenade_pod: 'grenade',
+    missile_rack: 'missilerack', mortar: 'mortar', railgun: 'railgun', shield_pylon: 'shield',
+    // signature designed weapons per chassis
+    laser: 'laser', arc_sword: 'sword', rocket_pod: 'rocketpod', flak_cannon: 'flak',
+    plasma_caster: 'plasma', beam_cannon: 'beamcannon', tesla_coil: 'tesla',
+  };
+  const shoulderAnchor = new THREE.Group();
+  shoulderAnchor.position.set(0, 3.2, -0.6);
+  cab.add(shoulderAnchor);
+  const slotAnchor: Record<string, THREE.Group | undefined> = { L: armInner['L'], R: armInner['R'], S: shoulderAnchor };
+  const slotOffset: Record<string, [number, number, number]> = { L: [0, -2.6, 1.2], R: [0, -2.6, 1.2], S: [0, 0.2, -0.4] };
+  const mountedId: Record<string, string | null> = { L: null, R: null, S: null };
+  const mountedMesh: Record<string, THREE.Mesh | null> = { L: null, R: null, S: null };
+  function updateWeapon(slot: 'L' | 'R' | 'S', id: string | null): void {
+    if (mountedId[slot] === id) return;
+    mountedId[slot] = id;
+    const anchor = slotAnchor[slot];
+    if (!anchor) return;
+    const prev = mountedMesh[slot];
+    if (prev) { anchor.remove(prev); prev.geometry.dispose(); mountedMesh[slot] = null; }
+    if (!id) return;
+    const vox = WEAPON_VOX[id];
+    if (!vox) return;
+    const mesh = buildMesh('weapon_' + vox, rigScale);
+    if (!mesh) return;
+    const off = slotOffset[slot]!;
+    mesh.position.set(off[0], off[1], off[2]);
+    anchor.add(mesh);
+    mountedMesh[slot] = mesh;
+  }
+
+  const smoke = new THREE.Mesh(
+    new THREE.SphereGeometry(0.8, 6, 6),
+    new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.5, depthWrite: false }),
+  );
+  smoke.visible = false;
+  root.add(smoke);
+
+  const recoilT: Record<string, number> = { L: 0, R: 0, S: 0 };
+  const sawT: Record<string, number> = { L: 0, R: 0 };
+  const reloadAnimT: Record<string, { t: number; max: number }> = {};
+  function recoil(slot: string, weapon?: string): void {
+    if ((weapon === 'ripper_saw' || weapon === 'arc_sword') && slot in sawT) { sawT[slot] = 1; return; }
+    if (slot in recoilT) recoilT[slot] = 1;
+  }
+  function reloadAnim(slot: string, durS: number): void {
+    if (slot === 'L' || slot === 'R') reloadAnimT[slot] = { t: durS, max: durS };
+  }
+  let deathT = -1;
+  const damageTint = new THREE.Color();
+  let lastT = performance.now();
+
+  function sync(m: MechState, walkPhase: number): void {
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - lastT) / 1000);
+    lastT = now;
+    root.position.set(m.pos.x, 0, m.pos.z);
+    root.rotation.y = m.yaw;
+    const crawling = isCrawling(m);
+    for (const [key, leg] of Object.entries(legGroups)) {
+      const phase = walkPhase + (key.endsWith('2') ? Math.PI / 2 : 0);
+      const dir = key.startsWith('l') ? 1 : -1;
+      leg.rotation.x = Math.sin(phase) * dir * (crawling ? 0.15 : 0.5);
+    }
+    updateWeapon('L', m.weapons.L.id);
+    updateWeapon('R', m.weapons.R.id);
+    updateWeapon('S', m.weapons.S.id);
+    root.position.y = terrainHeight(m.pos.x, m.pos.z) + (crawling ? -1.6 : Math.abs(Math.sin(walkPhase)) * 0.14);
+    root.rotation.x = crawling ? 0.35 : 0;
+    cab.rotation.z = crawling ? 0.1 : Math.sin(walkPhase) * 0.03;
+    cab.rotation.x = crawling ? 0 : Math.abs(Math.cos(walkPhase)) * 0.02;
+    if (m.destroyed) {
+      if (deathT < 0) deathT = 0;
+      deathT += dt;
+      const k = Math.min(1, deathT / 1.1);
+      const ease = 1 - (1 - k) * (1 - k);
+      root.rotation.z = ease * 1.25;
+      root.rotation.x = ease * 0.15;
+      root.position.y = terrainHeight(m.pos.x, m.pos.z) + (1 - ease) * 0.1 - ease * 1.1;
+      root.visible = true;
+      smoke.visible = true;
+      smoke.position.set(0, look.cabY + 2, 0);
+      smoke.scale.setScalar(1.6);
+      return;
+    }
+    deathT = -1;
+    root.visible = true;
+    root.rotation.z = 0;
+    for (const key of ['L', 'R'] as const) {
+      recoilT[key] = Math.max(0, recoilT[key]! - dt * 6);
+      sawT[key] = Math.max(0, sawT[key]! - dt * 2.2);
+      const inner = armInner[key];
+      if (!inner) continue;
+      const k = recoilT[key]!;
+      inner.position.z = -k * 0.35;
+      inner.rotation.x = -k * 0.06 - (m.aimPitch ?? 0); // point the gun arm along the firing pitch (up = -rot.x)
+      inner.rotation.y = 0;
+      const sw = sawT[key]!;
+      if (sw > 0) {
+        inner.rotation.y = Math.sin((1 - sw) * Math.PI * 2) * 0.45 * sw * (key === 'L' ? 1 : -1);
+        inner.position.z = 0.5 * sw;
+      }
+      const ra = reloadAnimT[key];
+      if (ra) {
+        ra.t -= dt;
+        if (ra.t <= 0) delete reloadAnimT[key];
+        else {
+          const p = 1 - ra.t / ra.max;
+          const dip = Math.sin(p * Math.PI);
+          inner.rotation.x += dip * 0.85;
+          inner.position.y = -dip * 0.4;
+          if (p > 0.68 && p < 0.78) inner.position.z = -0.2;
+        }
+      } else {
+        inner.position.y = 0;
+      }
+    }
+    for (const [key, group] of Object.entries(parts)) {
+      const pp = m.parts[key as keyof typeof m.parts];
+      if (!pp) continue;
+      const frac = pp.hp / pp.max;
+      group.visible = pp.hp > 0 || key === 'cab';
+      const corroded = m.corrode.some((c) => c.part === key);
+      group.traverse((o) => {
+        if (o instanceof THREE.Mesh && 'color' in (o.material as THREE.Material) && (o.material as THREE.Material).name !== 'headlamp') {
+          const mat = o.material as THREE.MeshToonMaterial;
+          const base = (mat.userData['base'] as THREE.Color | undefined) ?? (mat.userData['base'] = new THREE.Color(1, 1, 1)) as THREE.Color;
+          damageTint.copy(base);
+          if (frac < 1) damageTint.multiplyScalar(0.5 + 0.5 * Math.max(0.25, frac));
+          if (corroded) damageTint.lerp(new THREE.Color(0x3fae2a), 0.35);
+          mat.color.copy(damageTint);
+        }
+      });
+    }
+    smoke.visible = m.parts.cab.hp / m.parts.cab.max < 0.6;
+    if (smoke.visible) {
+      smoke.position.set(0, look.cabY + 2 + Math.sin(walkPhase * 2) * 0.2, 0);
+      smoke.scale.setScalar(0.8 + (1 - m.parts.cab.hp / m.parts.cab.max));
+    }
+  }
+
+  return { root, parts, chassis, recoil, reloadAnim, sync, setNight };
+}
+
+function buildMechProcedural(chassis = 'workhorse'): MechView {
   const look = CHASSIS_LOOK[chassis] ?? CHASSIS_LOOK['workhorse']!;
   const hull = look.hull;
   const dark = look.dark;
@@ -369,7 +571,7 @@ export function buildMech(chassis = 'workhorse'): MechView {
   const sawT: Record<string, number> = { L: 0, R: 0 };
   const reloadAnimT: Record<string, { t: number; max: number }> = {};
   function recoil(slot: string, weapon?: string): void {
-    if (weapon === 'ripper_saw' && slot in sawT) { sawT[slot] = 1; return; } // swing, not kick
+    if ((weapon === 'ripper_saw' || weapon === 'arc_sword') && slot in sawT) { sawT[slot] = 1; return; } // swing, not kick
     if (slot in recoilT) recoilT[slot] = 1;
   }
   function reloadAnim(slot: string, durS: number): void {
@@ -425,7 +627,7 @@ export function buildMech(chassis = 'workhorse'): MechView {
       const inner = armInner[key]!;
       const k = recoilT[key]!;
       inner.position.z = -k * 0.35;
-      inner.rotation.x = -k * 0.06;
+      inner.rotation.x = -k * 0.06 - (m.aimPitch ?? 0); // point the gun arm along the firing pitch (up = -rot.x)
       inner.rotation.y = 0;
       const sw = sawT[key]!;
       if (sw > 0) {
@@ -482,63 +684,34 @@ export function buildMech(chassis = 'workhorse'): MechView {
 
 export function buildPilot(): { root: THREE.Group; sync(state: GameState, walkPhase: number): void } {
   const root = new THREE.Group();
-  const fallback = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.9, 4, 8), toon(0x4a6a8a));
-  body.position.y = 0.9;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), toon(0xd8b08a));
-  head.position.y = 1.75;
-  const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.38, 0.12, 10), toon(0x9a7b4f));
-  hat.position.y = 1.9;
-  const gun = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.9), toon(0x3d3d3d));
-  gun.position.set(0.32, 1.1, 0.4);
-  fallback.add(body, head, hat, gun);
-  root.add(fallback);
-  body.castShadow = true;
-
-  // CC0 farmer takes over when loaded — rifle-idle + run cycle sell the on-foot fantasy
-  let mixer: THREE.AnimationMixer | null = null;
-  let clips: THREE.AnimationClip[] = [];
-  let current: THREE.AnimationAction | null = null;
-  let currentName = '';
-  const play = (name: string, prefer: string[]): void => {
-    if (!mixer || currentName === name) return;
-    const clip = findClip(clips, ...prefer);
-    if (!clip) return;
-    const next = mixer.clipAction(clip);
-    next.reset().fadeIn(0.15).play();
-    current?.fadeOut(0.15);
-    current = next;
-    currentName = name;
-  };
-  loadSkinned('farmer', { height: 1.75 })
-    .then((m) => {
-      const spawned = m.spawn();
-      clips = spawned.clips;
-      mixer = spawned.mixer;
-      root.add(spawned.root);
-      fallback.visible = false;
-      play('idle', ['Idle_Gun', 'Idle_Neutral', 'Idle']);
-    })
-    .catch((err: unknown) => console.warn('pilot model failed, procedural stays', err));
-
+  const rig = buildRig('person_pilot');
+  const parts: Record<string, THREE.Mesh> = rig ? rig.parts : {};
+  if (rig) {
+    root.add(rig.root);
+  } else {
+    // primitive fallback if the voxel model is unavailable
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.9, 4, 8), toon(0x4a6a8a));
+    body.position.y = 0.9; body.castShadow = true;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), toon(0xd8b08a));
+    head.position.y = 1.75;
+    root.add(body, head);
+  }
   let lastPhase = 0;
-  let lastT = performance.now();
   return {
     root,
     sync(state: GameState, walkPhase: number) {
       const p = state.pilot;
       root.visible = state.player.mode === 'foot' && p.alive;
-      root.position.set(p.pos.x, terrainHeight(p.pos.x, p.pos.z) + (mixer ? 0 : Math.abs(Math.sin(walkPhase * 2)) * 0.06), p.pos.z);
+      if (!root.visible) return;
+      root.position.set(p.pos.x, terrainHeight(p.pos.x, p.pos.z), p.pos.z);
       root.rotation.y = p.yaw;
-      const now = performance.now();
-      const dt = Math.min(0.1, (now - lastT) / 1000);
-      lastT = now;
-      if (mixer && root.visible) {
-        const moving = walkPhase !== lastPhase;
-        play(moving ? 'run' : 'idle', moving ? ['Run', 'Walk'] : ['Idle_Gun', 'Idle_Neutral', 'Idle']);
-        mixer.update(dt);
-      }
+      const moving = walkPhase !== lastPhase;
       lastPhase = walkPhase;
+      const sw = moving ? Math.sin(walkPhase * 2) * 0.6 : 0;
+      if (parts['legL']) parts['legL'].rotation.x = sw;
+      if (parts['legR']) parts['legR'].rotation.x = -sw;
+      if (parts['armL']) parts['armL'].rotation.x = -sw;
+      if (parts['armR']) parts['armR'].rotation.x = sw;
     },
   };
 }

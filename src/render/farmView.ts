@@ -6,6 +6,7 @@ import { toon, toonRamp } from './toon';
 import { mergeGeos } from './enemyView';
 import { loadSkinned, findClip, type SkinnedModel } from './models';
 import { slab } from './mechView';
+import { buildGeo, buildRig, buildMesh } from './voxel';
 
 const MAX_PLANTS = 4 * 8 * 8 + 16;
 
@@ -120,12 +121,7 @@ export class FarmView {
   private lastAnimT = performance.now();
 
   constructor(private scene: THREE.Scene) {
-    loadSkinned('cow_a', { height: 1.9 })
-      .then((m) => { this.cowModel = m; })
-      .catch((err: unknown) => console.warn('cow model failed, procedural stays', err));
-    loadSkinned('farmer', { height: 1.75 })
-      .then((m) => { this.npcModel = m; })
-      .catch((err: unknown) => console.warn('farmer model failed, procedural stays', err));
+    // voxel cow/people render via the procedural fallback paths (models stay null)
     const geo = new THREE.ConeGeometry(0.5, 1.6, 5);
     geo.translate(0, 0.8, 0);
     this.plants = new THREE.InstancedMesh(geo, new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp() }), MAX_PLANTS);
@@ -134,7 +130,7 @@ export class FarmView {
     this.plants.count = 0;
     scene.add(this.plants);
 
-    this.cattle = new THREE.InstancedMesh(cowGeo(), new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp(), vertexColors: true }), 16);
+    this.cattle = new THREE.InstancedMesh(buildGeo('cow') ?? cowGeo(), new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp(), vertexColors: true }), 16);
     this.cattle.frustumCulled = false;
     this.cattle.castShadow = true;
     scene.add(this.cattle);
@@ -318,7 +314,7 @@ export class FarmView {
         this.dummy.scale.setScalar(grown);
         this.dummy.updateMatrix();
         this.cattle.setMatrixAt(c, this.dummy.matrix);
-        this.color.set(cow.dead ? 0x775555 : 0xe8e2d8);
+        this.color.set(cow.dead ? 0x775555 : 0xffffff);
         this.cattle.setColorAt(c, this.color);
         c++;
       }
@@ -405,6 +401,10 @@ export class FarmView {
         gun.position.set(0, t.kind === 'flak_post' ? 2.6 : 1.9, 1.2);
         gun.name = 'gun';
         if (t.kind === 'tesla_fence') gun.visible = false;
+        // voxel turret bodies where we have models (haybale nest, water tank)
+        const voxT = t.kind === 'water_tank_autocannon' ? 'turret_watertank'
+          : (t.kind === 'flak_post' || t.kind === 'tesla_fence') ? null : 'turret_haybale';
+        if (voxT) { const vm = buildMesh(voxT); if (vm) { vm.name = 'bale'; body = vm; } }
         g.add(body, gun);
         this.scene.add(g);
         this.turrets.set(t.id, g);
@@ -483,52 +483,19 @@ export class FarmView {
     for (const npc of state.npcs) {
       let g = this.npcs.get(npc.id);
       if (!g) {
-        // articulated little farmer: legs, overalls torso, shirt arms, head w/ hat variant
+// voxel farmer/family rig (parts named legL/legR/armL/armR for the swing below)
         g = new THREE.Group();
-        const kid = npc.role === 'kid';
-        const h = kid ? 1.1 : 1.6;
-        const shirt = npc.role === 'spouse' ? 0x8a4a6a : kid ? 0xc8a03c : 0x4a7a8a;
-        const overall = 0x3a5a80;
-        const skin = 0xd8b08a;
-        for (const lsd of [-1, 1]) {
-          const legM = new THREE.Mesh(new THREE.BoxGeometry(0.15, h * 0.42, 0.16), toon(overall));
-          legM.position.set(lsd * 0.1, h * 0.21, 0);
-          legM.name = lsd < 0 ? 'legL' : 'legR';
-          const boot = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.09, 0.24), toon(0x4a3828));
-          boot.position.set(lsd * 0.1, 0.05, 0.03);
-          g.add(legM, boot);
-        }
-        const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, h * 0.38, 0.26), toon(shirt));
-        torso.position.y = h * 0.6;
-        torso.castShadow = true;
-        const bib = new THREE.Mesh(new THREE.BoxGeometry(0.3, h * 0.3, 0.06), toon(overall));
-        bib.position.set(0, h * 0.56, 0.14);
-        for (const asd of [-1, 1]) {
-          const arm = new THREE.Mesh(new THREE.BoxGeometry(0.11, h * 0.34, 0.12), toon(shirt));
-          arm.position.set(asd * 0.28, h * 0.6, 0);
-          arm.name = asd < 0 ? 'armL' : 'armR';
-          const hand = new THREE.Mesh(new THREE.SphereGeometry(0.06, 5, 4), toon(skin));
-          hand.position.set(asd * 0.28, h * 0.4, 0);
-          g.add(arm, hand);
-        }
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), toon(skin));
-        head.position.y = h;
-        const hat = kid
-          ? new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), toon(0xc85a3c))
-          : new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.42, 0.1, 10), toon(0xd8c090));
-        hat.position.y = h + (kid ? 0.06 : 0.16);
-        g.add(torso, bib, head, hat);
-        if (!kid) {
-          const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.16, 8), toon(0xd8c090));
-          crown.position.y = h + 0.25;
-          g.add(crown);
-        } else {
-          const brim = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.03, 0.16), toon(0xc85a3c));
-          brim.position.set(0, h + 0.05, 0.22);
-          g.add(brim);
+        const role = npc.role === 'kid' ? 'person_kid' : npc.role === 'spouse' ? 'person_spouse' : 'person_pilot';
+        const rig = buildRig(role);
+        if (rig) {
+          const shirt = npc.role === 'spouse' ? 0x8a4a6a : npc.role === 'kid' ? 0xc8a03c : 0x4a7a8a;
+          // gentle role tint on the torso so family reads apart
+          const torso = rig.parts['torso'];
+          if (torso) (torso.material as THREE.MeshToonMaterial).color.set(shirt).multiplyScalar(1.1);
+          g.add(rig.root);
         }
         this.scene.add(g);
-        this.npcs.set(npc.id, g);
+        this.npcs.set(npc.id, g)
       }
       g.visible = npc.alive && !npc.inBunker;
       const t = performance.now() / 220 + npc.id;
