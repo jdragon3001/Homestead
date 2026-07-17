@@ -22,6 +22,7 @@ import { defenseSystem, buildForecast } from './defense';
 import { metaAdd } from './meta';
 import { effectiveSensorTier } from './people';
 import { createAllies, allySystem, allyWeekly, allyDaily, giveOrder, type OrderType } from './allies';
+import { separationSystem } from './collide';
 
 export const TICK_DT = 1 / DATA.time.tickHz;
 
@@ -95,6 +96,7 @@ export function simulate(state: GameState, input: TickInput): SimEvent[] {
   farmSystem(state, TICK_DT, events);
   dawnCleanupSystem(state, TICK_DT, events);
   peopleSystem(state, TICK_DT, events);
+  separationSystem(state); // bodies never stack — after every mover has stepped
   // combat-driven hooks
   for (let i = 0; i < events.length; i++) {
     const e = events[i]!;

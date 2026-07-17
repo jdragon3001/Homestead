@@ -1,4 +1,4 @@
-// Greenreach Valley heightfield (§2.1: gentle hills, north ridge, flat farms/roads).
+// Greenreach Valley heightfield (gentle hills, concave valley bowl, flat farms/roads).
 // Render-only: the sim stays planar 2D; every view samples terrainHeight() for y.
 import * as THREE from 'three';
 import { DATA } from '../core/data';
@@ -27,21 +27,18 @@ function distToSeg(x: number, z: number, ax: number, az: number, bx: number, bz:
 
 /** Height in meters at world (x, z). Deterministic, analytic. */
 export function terrainHeight(x: number, z: number): number {
-  // gentle interior rolling hills
+  // bolder interior rolling hills (farms/roads still masked flat below)
   let h =
-    1.5 * Math.sin(x * 0.011 + 1.7) * Math.cos(z * 0.009 - 0.6) +
-    0.9 * Math.sin((x + z) * 0.017 + 4.0) +
-    0.5 * Math.sin(x * 0.031 - z * 0.023);
-  // north ridge (§2.1): tall band along the north arc, outside the play core
+    2.4 * Math.sin(x * 0.011 + 1.7) * Math.cos(z * 0.009 - 0.6) +
+    1.3 * Math.sin((x + z) * 0.017 + 4.0) +
+    0.6 * Math.sin(x * 0.031 - z * 0.023);
+  // concave valley bowl: floor rises gradually and irregularly toward the dome
+  // edge — same gentle dished read as the planted fields, nothing mountainous
   const r = Math.hypot(x, z);
-  if (z < -150) {
-    const ridgeR = R - 95;
-    const d = Math.abs(r - ridgeR);
-    const northness = smooth((-z - 150) / 250);
-    h += 24 * Math.exp(-(d * d) / (85 * 85)) * northness;
-  }
-  // perimeter rise so the dome edge doesn't read as a cliff of flat grass
-  h += 3.5 * smooth((r - (R - 130)) / 130);
+  const th = Math.atan2(z, x);
+  const rim = 9 + 4 * Math.sin(th * 3 + 1.1) + 2.5 * Math.sin(th * 7 - 0.5);
+  const t = Math.max(0, Math.min(1, (r - 120) / (R - 120)));
+  h += rim * t * t;
 
   // flatten: farms, depot, breach nodes
   let mask = 1;
@@ -74,10 +71,10 @@ export function buildTerrain(): THREE.Mesh {
     const x = pos.getX(i), z = pos.getZ(i);
     const h = terrainHeight(x, z);
     pos.setY(i, h);
-    // color: grass → dry patches by noise, rock on the high ridge, dirt near roads
+    // color: grass → dry patches by noise, faint scree high on the rim, dirt near roads
     const n = 0.5 + 0.5 * Math.sin(x * 0.043 + z * 0.037) * Math.sin(x * 0.019 - z * 0.027);
     c.copy(grass).lerp(dry, n * 0.55);
-    if (h > 8) c.lerp(rock, smooth((h - 8) / 10));
+    if (h > 11) c.lerp(rock, smooth((h - 11) / 12) * 0.5);
     let roadD = 1e9;
     for (const s of ROADS) roadD = Math.min(roadD, distToSeg(x, z, s.ax, s.az, s.bx, s.bz));
     if (roadD < W.roadHalfWidthM + 3) c.lerp(dirt, smooth(1 - (roadD - W.roadHalfWidthM + 1) / 4));

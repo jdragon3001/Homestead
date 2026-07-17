@@ -9,6 +9,7 @@ const fwd = () => { const i = emptyInput(); i.moveZ = 1; return i; };
 describe('Workhorse locomotion + heat + dismount', () => {
   it('walks at data-driven speed', () => {
     const s = newRun('mech-walk');
+    for (let t = 0; t < 60; t++) simulate(s, fwd()); // spin up past the accel ramp
     const z0 = s.mech.pos.z;
     for (let t = 0; t < 60; t++) simulate(s, fwd());
     const dist = Math.abs(s.mech.pos.z - z0);
@@ -39,7 +40,8 @@ describe('Workhorse locomotion + heat + dismount', () => {
     }
     expect(s.player.mode).toBe('foot');
     const p0 = { ...s.pilot.pos };
-    for (let t = 0; t < 60; t++) simulate(s, fwd());
+    // walk AWAY from the mech (bodies collide now — walking into the hull pins you against it)
+    for (let t = 0; t < 60; t++) { const i = emptyInput(); i.moveZ = -1; simulate(s, i); }
     expect(Math.hypot(s.pilot.pos.x - p0.x, s.pilot.pos.z - p0.z)).toBeCloseTo(DATA.economy.pilotWalkSpeed, 1);
     expect(s.mech.pos).not.toEqual(s.pilot.pos);
     // walk back and mount
@@ -56,6 +58,7 @@ describe('Workhorse locomotion + heat + dismount', () => {
   it('strafe D moves screen-right (right = forward × up)', () => {
     const s = newRun('mech-strafe');
     // facing -Z (yaw π): screen-right is +X
+    for (let t = 0; t < 60; t++) { const i = emptyInput(); i.moveX = 1; i.yaw = Math.PI; simulate(s, i); } // spin up
     const x0 = s.mech.pos.x;
     for (let t = 0; t < 60; t++) {
       const i = emptyInput();
@@ -66,6 +69,7 @@ describe('Workhorse locomotion + heat + dismount', () => {
     expect(s.mech.pos.x - x0).toBeCloseTo(DATA.mechs.workhorse.walkSpeed, 1);
     // facing +Z (yaw 0): screen-right is -X
     const s2 = newRun('mech-strafe-2');
+    for (let t = 0; t < 60; t++) { const i = emptyInput(); i.moveX = 1; simulate(s2, i); } // spin up
     const x1 = s2.mech.pos.x;
     for (let t = 0; t < 60; t++) {
       const i = emptyInput();
@@ -90,6 +94,7 @@ describe('Workhorse locomotion + heat + dismount', () => {
     const s = newRun('mech-road');
     s.mech.pos = { x: 0, z: 100 }; // on the depot→player-farm road (x=0 line)
     expect(isOnRoad(0, 100)).toBe(true);
+    for (let t = 0; t < 60; t++) simulate(s, fwd()); // spin up past the accel ramp
     const z0 = s.mech.pos.z;
     for (let t = 0; t < 60; t++) simulate(s, fwd());
     expect(Math.abs(s.mech.pos.z - z0)).toBeCloseTo(DATA.mechs.workhorse.walkSpeed * DATA.mechs.workhorse.roadSpeedMult, 1);

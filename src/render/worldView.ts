@@ -2,12 +2,13 @@
 // tree lines, rocks, fences, power poles, anchor posts.
 import * as THREE from 'three';
 import { DATA } from '../core/data';
-import { roads } from '../sim/world';
+import { roads, registerPropCollider, killPropCollider, resetPropColliders } from '../sim/world';
 import { toon, toonRamp } from './toon';
 import { terrainHeight } from './terrain';
 import { mergeGeos } from './enemyView';
 import { bakeGeo, type BakedModel } from './models';
-import { buildGeo, buildMesh } from './voxel';
+import { buildGeo, buildMesh, loadVoxels } from './voxel';
+import { burstModelVoxels } from './voxelDebris';
 import { plankTexture, corrugatedTexture, shingleTexture, dirtTexture, concreteTexture } from './textures';
 
 const W = DATA.world;
@@ -31,8 +32,9 @@ const prnd = () => { prSeed = (prSeed * 1664525 + 1013904223) >>> 0; return prSe
 
 interface Placement { m: THREE.Matrix4; c: THREE.Color }
 
-/** Replace a single placeholder prop with a baked model once it streams in. */
-function swapProp(parent: THREE.Object3D, old: THREE.Object3D, bake: Promise<import('./models').BakedModel>, yaw = 0, floorY = 0): void {
+/** Replace a single placeholder prop with a baked model once it streams in.
+ *  `shatterAs` registers the prop as shootable — it bursts into that voxel model's cells. */
+function swapProp(parent: THREE.Object3D, old: THREE.Object3D, bake: Promise<import('./models').BakedModel>, yaw = 0, floorY = 0, shatterAs?: string): void {
   bake
     .then(({ geo, map }) => {
       const mesh = new THREE.Mesh(geo, new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp(), vertexColors: true, map }));
@@ -42,12 +44,14 @@ function swapProp(parent: THREE.Object3D, old: THREE.Object3D, bake: Promise<imp
       mesh.rotation.y = yaw;
       parent.remove(old);
       parent.add(mesh);
+      if (shatterAs) propDestr.push({ obj: mesh, x: mesh.position.x, z: mesh.position.z, model: shatterAs, yaw, scale: 1, dead: false });
     })
     .catch((err: unknown) => console.warn('prop model swap failed, placeholder stays', err));
 }
 
-let hayBake: Promise<import('./models').BakedModel> | null = null;
-const hayModel = (): Promise<import('./models').BakedModel> => (hayBake ??= bakeGeo('hay', { height: 1.5, colorScale: 1.25 }));
+/** Shootable one-off props (hay, scarecrow, anchor posts…) — hidden + voxel-burst on hit. */
+const propDestr: { obj: THREE.Object3D; x: number; z: number; model: string; yaw: number; scale: number; dead: boolean }[] = [];
+
 
 /** Replace procedural scatter with baked CC0 model variants once they stream in.
  *  Placements (matrix + light-cast color) are reused; variant = index round-robin. */
@@ -56,7 +60,7 @@ function swapInScatter(
   olds: THREE.Object3D[],
   placements: Placement[],
   bakes: Promise<import('./models').BakedModel>[],
-  opts: { castShadow?: boolean; lightCast?: number; destructible?: string } = {},
+  opts: { castShadow?: boolean; lightCast?: number; destructible?: string; voxModels?: string[] } = {},
 ): void {
   Promise.all(bakes)
     .then((models) => {
@@ -68,7 +72,6 @@ function swapInScatter(
         const list = per[vi]!;
         if (list.length === 0) return;
         const smat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp(), vertexColors: true, map });
-        (smat as unknown as { flatShading: boolean }).flatShading = true; // faceted, not smooth — matches the voxel look
         const mesh = new THREE.InstancedMesh(geo, smat, list.length);
         mesh.castShadow = opts.castShadow ?? true;
         mesh.receiveShadow = true;
@@ -76,7 +79,13 @@ function swapInScatter(
           mesh.setMatrixAt(i, p.m);
           cast.copy(white).lerp(p.c, opts.lightCast ?? 0.3);
           mesh.setColorAt(i, cast);
-          if (opts.destructible) destructibles.push({ mesh, idx: i, x: p.m.elements[12]!, z: p.m.elements[14]!, kind: opts.destructible, dead: false });
+          if (opts.destructible) {
+            const x = p.m.elements[12]!, z = p.m.elements[14]!;
+            // trunks/rocks block movement in the sim; a shattered one stops blocking
+            const colR = opts.destructible === 'tree' ? 0.8 : opts.destructible === 'rock' ? 1.6 : 0;
+            const col = colR > 0 ? registerPropCollider(x, z, colR) : undefined;
+            destructibles.push({ mesh, idx: i, x, z, kind: opts.destructible, model: opts.voxModels?.[vi], dead: false, col });
+          }
         });
         g.add(mesh);
       });
@@ -183,7 +192,7 @@ function farmCompound(g: THREE.Group, fx: number, fz: number, interactive: boole
   for (let pz = -fh / 2 + 5; pz <= fh / 2 - 5; pz += 5) {
     for (const px of [-fw / 2, fw / 2]) fence.add(post(postGeo, railMat, fx + 55 + px, fz - 25 + pz));
   }
-  // hay bales (CC0 model streams in over the cylinder placeholders)
+  // hay bales (authored voxel model streams in over the cylinder placeholders)
   const hay = toon(0xd8b04a);
   for (let i = 0; i < 3; i++) {
     const bale = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 1.6, 10), hay);
@@ -191,7 +200,7 @@ function farmCompound(g: THREE.Group, fx: number, fz: number, interactive: boole
     bale.position.set(fx - 28 + i * 3.1, 1.1, fz - 10 - (i % 2) * 2.5);
     bale.castShadow = true;
     g.add(bale);
-    swapProp(g, bale, hayModel(), i * 1.1 + fx * 0.01);
+    swapProp(g, bale, voxBaked('hay'), i * 1.1 + fx * 0.01, 0, 'hay');
   }
   for (const o of [house, roof, barn, barnRoof, silo]) o.userData['camCollider'] = true;
   // §13: boarded-up damage dressing (hidden until buildingScars ≥ 5)
@@ -371,7 +380,7 @@ function farmCompound(g: THREE.Group, fx: number, fz: number, interactive: boole
     hold.rotation.z = (bl / 8) * Math.PI * 2;
     fan.add(hold);
   }
-  const hub = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 6), toon(0x6a7078));
+  const hub = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.5), toon(0x6a7078));
   fan.add(hub);
   fan.position.set(0, 11.4, 0.9);
   const vane = box(bladeMat, 0.08, 0.9, 1.6, 0, 11.2, -1.6);
@@ -385,7 +394,7 @@ function farmCompound(g: THREE.Group, fx: number, fz: number, interactive: boole
   bale2.rotation.z = Math.PI / 2;
   bale2.position.set(fx - 26.5, 3.1, fz - 11.2);
   bale2.castShadow = true;
-  swapProp(g, bale2, hayModel(), 0.7 + fz * 0.01, 2.2); // stacked on the pile
+  swapProp(g, bale2, voxBaked('hay'), 0.7 + fz * 0.01, 2.2, 'hay'); // stacked on the pile
   const trough = box(toon(0x7a5a3a), 4, 0.6, 1.2, fx + 55, 0.35, fz - 25);
   g.add(house, roof, porch, barn, barnRoof, doorFrame, doorDark, trimX, trimX2, silo, cap, hatch, stripe, fence,
     chimney, frontDoor, loft, ridge, lantern, ladder, chute, bale2, trough);
@@ -396,30 +405,35 @@ function farmCompound(g: THREE.Group, fx: number, fz: number, interactive: boole
   for (const [ax, az] of anchors) {
     const a = new THREE.Group();
     a.name = 'anchor';
-    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 4.4, 8), anchorMat);
-    p.position.y = 2.2;
-    const cross = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.4, 0.4), anchorMat);
-    cross.position.y = 3.6;
-    a.add(p, cross);
+    const ph = new THREE.Mesh(new THREE.BoxGeometry(1.0, 4.4, 1.0), anchorMat); // placeholder until the model lands
+    ph.position.y = 2.2;
+    a.add(ph);
+    void loadVoxels().then(() => {
+      const m = buildMesh('anchor'); // authored winch post — reads as a brace point, not a bare cross
+      if (!m) return;
+      a.remove(ph);
+      a.add(m);
+    });
     a.position.set(ax, terrainHeight(ax, az), az);
     g.add(a);
+    propDestr.push({ obj: a, x: ax, z: az, model: 'anchor', yaw: 0, scale: 1, dead: false });
   }
-  // scarecrow near the fields
+  // scarecrow near the fields — authored voxel model, shootable
   const sc = new THREE.Group();
   sc.name = 'anchor';
-  const scPost = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 3.4, 6), anchorMat);
+  const scx = fx - 62, scz = fz - 42;
+  const scPost = new THREE.Mesh(new THREE.BoxGeometry(0.4, 3.4, 0.4), anchorMat);
   scPost.position.y = 1.7;
-  const scArms = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.18, 0.18), anchorMat);
-  scArms.position.y = 2.5;
-  const scShirt = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.2, 0.5), toon(0xb05a3c));
-  scShirt.position.y = 2.3;
-  const scHead = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 6), toon(0xd8c090));
-  scHead.position.y = 3.3;
-  const scHat = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.5, 8), toon(0x8a6f3f));
-  scHat.position.y = 3.7;
-  sc.add(scPost, scArms, scShirt, scHead, scHat);
-  sc.position.set(fx - 62, 0, fz - 42);
+  sc.add(scPost);
+  void loadVoxels().then(() => {
+    const m = buildMesh('scarecrow');
+    if (!m) return;
+    sc.remove(scPost);
+    sc.add(m);
+  });
+  sc.position.set(scx, terrainHeight(scx, scz), scz);
   g.add(sc);
+  propDestr.push({ obj: sc, x: scx, z: scz, model: 'scarecrow', yaw: 0, scale: 1, dead: false });
 }
 
 function post(geo: THREE.BoxGeometry, mat: THREE.Material, x: number, z: number): THREE.Mesh {
@@ -429,6 +443,7 @@ function post(geo: THREE.BoxGeometry, mat: THREE.Material, x: number, z: number)
 }
 
 function scatterProps(g: THREE.Group): void {
+  resetPropColliders(); // world rebuild re-registers; stale colliders would double-block
   const R = W.domeRadiusM;
   const farms = Object.values(W.farms);
   const clearOf = (x: number, z: number, r: number) =>
@@ -489,7 +504,7 @@ function scatterProps(g: THREE.Group): void {
   // brightened on bake so the valley reads lush, not muddy
   swapInScatter(g, [trunks, can1, can2, can3], treePlacements, [
     voxBaked('pine'), voxBaked('tree'), voxBaked('tree'), voxBaked('pine'), voxBaked('tree'),
-  ], { lightCast: 0.12, destructible: 'tree' });
+  ], { lightCast: 0.12, destructible: 'tree', voxModels: ['pine', 'tree', 'tree', 'pine', 'tree'] });
 
   // grass tufts: 3 thin crossed cones merged, ~4500 instances, hue matches terrain patches
   const blade = () => {
@@ -559,7 +574,7 @@ function scatterProps(g: THREE.Group): void {
   flowers.count = fp;
   g.add(flowers);
   swapInScatter(g, [flowers], flowerPlacements,
-    [2, 3, 4, 5].map((i) => bakeGeo('flowers', { height: 0.6, node: `Flower_${i}_Clump`, colorScale: 1.25 })),
+    [voxBaked('flowers')],
     { lightCast: 0.1, castShadow: false });
 
   // bushes: two fused spheres, hedge-green
@@ -589,11 +604,8 @@ function scatterProps(g: THREE.Group): void {
   bushes.count = bp;
   g.add(bushes);
   swapInScatter(g, [bushes], bushPlacements, [
-    bakeGeo('bushes', { height: 1.3, node: 'Bush', colorScale: 1.5 }),
-    bakeGeo('bush_flowers', { height: 1.4, colorScale: 1.5 }),
-    bakeGeo('bushes', { height: 1.2, node: 'Bush_Flowers', colorScale: 1.5 }),
-    bakeGeo('bush_a', { height: 1.5, colorScale: 1.5 }),
-  ], { lightCast: 0.12 });
+    voxBaked('bush'), voxBaked('bush_wide'), voxBaked('bush_flowers'), voxBaked('bush'),
+  ], { lightCast: 0.12, destructible: 'bush', voxModels: ['bush', 'bush_wide', 'bush_flowers', 'bush'] });
 
   // rocks
   const ROCKS = 70;
@@ -611,7 +623,14 @@ function scatterProps(g: THREE.Group): void {
     // yaw-only: the voxel rock is flat-bottomed, so X/Z tilt would pitch it into the ground sideways
     m4.makeRotationY(prnd() * Math.PI * 2);
     m4.scale(new THREE.Vector3(s, s * (0.7 + prnd() * 0.4), s));
-    m4.setPosition(x, terrainHeight(x, z) - 0.15, z); // sit on the ground, slight embed
+    // rest the flat bottom on the LOWEST ground point under the footprint (plus a hair of
+    // embed proportional to size) so slopes never swallow half the rock
+    const fr = 0.9 * s;
+    const gy = Math.min(
+      terrainHeight(x + fr, z), terrainHeight(x - fr, z),
+      terrainHeight(x, z + fr), terrainHeight(x, z - fr), terrainHeight(x, z),
+    );
+    m4.setPosition(x, gy - 0.04 * s, z);
     rocks.setMatrixAt(rp, m4);
     col.setHex(0x8a8577).offsetHSL((prnd() - 0.5) * 0.03, 0, (prnd() - 0.5) * 0.16);
     rocks.setColorAt(rp, col);
@@ -620,7 +639,7 @@ function scatterProps(g: THREE.Group): void {
   }
   rocks.count = rp;
   g.add(rocks);
-  swapInScatter(g, [rocks], rockPlacements, [voxBaked('rock')], { lightCast: 0.45, destructible: 'rock' });
+  swapInScatter(g, [rocks], rockPlacements, [voxBaked('rock')], { lightCast: 0.45, destructible: 'rock', voxModels: ['rock'] });
 
   // power poles along roads
   const poleMat = toon(0x6b5233);
@@ -630,7 +649,7 @@ function scatterProps(g: THREE.Group): void {
     for (let i = 1; i < n; i++) {
       const t = i / n;
       const x = s.ax + (s.bx - s.ax) * t + 9, z = s.az + (s.bz - s.az) * t + 3;
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 9, 6), poleMat);
+      const pole = new THREE.Mesh(new THREE.BoxGeometry(0.4, 9, 0.4), poleMat);
       pole.position.set(x, terrainHeight(x, z) + 4.5, z);
       const cross = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.25, 0.25), poleMat);
       cross.position.set(x, terrainHeight(x, z) + 8.2, z);
@@ -654,11 +673,9 @@ export function breakPropsInRadius(x: number, z: number, r: number): { x: number
     if (fp.broken) continue;
     if ((fp.x - x) * (fp.x - x) + (fp.z - z) * (fp.z - z) > r2) continue;
     fp.broken = true;
-    const h = Math.sin(fp.x * 12.9898 + fp.z * 78.233) * 43758.5453;
-    const rr = h - Math.floor(h);
-    fp.mesh.rotation.x += 0.9 + rr * 0.8;
-    fp.mesh.rotation.z += (rr - 0.5) * 0.7;
-    fp.mesh.position.y = 0.12;
+    // rail shatters into its authored voxels instead of the old rotate-in-place hack
+    fp.mesh.visible = false;
+    burstModelVoxels('fence', { x: fp.x, y: terrainHeight(fp.x, fp.z), z: fp.z }, { max: 60, power: 0.8 });
     hit.push({ x: fp.x, z: fp.z, kind: 'fence' });
   }
   const wr = r + 2; // the tower is tall — a near miss at its base still fells it
@@ -680,22 +697,112 @@ let worldRoot: THREE.Group | null = null;
 const collapsedStructures = new Set<number>();
 
 // Destructible scatter (trees, rocks): an explosion hides the instance + spawns debris.
-interface Destr { mesh: THREE.InstancedMesh; idx: number; x: number; z: number; kind: string; dead: boolean }
+interface Destr { mesh: THREE.InstancedMesh; idx: number; x: number; z: number; kind: string; model?: string | undefined; dead: boolean; col?: number | undefined }
 const destructibles: Destr[] = [];
 const ZERO_MAT = new THREE.Matrix4().makeScale(0, 0, 0);
+const _dm = new THREE.Matrix4();
+const _dp = new THREE.Vector3();
+const _dq = new THREE.Quaternion();
+const _ds = new THREE.Vector3();
+const _de = new THREE.Euler();
 
-/** Blast-destroy scatter instances (trees/rocks) in a radius; returns positions+kinds for debris. */
+function killScatter(d: Destr): void {
+  d.dead = true;
+  if (d.col !== undefined) killPropCollider(d.col); // rubble doesn't block
+  if (d.model) {
+    d.mesh.getMatrixAt(d.idx, _dm);
+    _dm.decompose(_dp, _dq, _ds);
+    burstModelVoxels(d.model, { x: _dp.x, y: _dp.y, z: _dp.z }, {
+      yaw: _de.setFromQuaternion(_dq, 'YXZ').y,
+      scale: (_ds.x + _ds.y) / 2,
+      max: d.kind === 'tree' ? 240 : 150,
+    });
+  }
+  d.mesh.setMatrixAt(d.idx, ZERO_MAT);
+  d.mesh.instanceMatrix.needsUpdate = true;
+}
+
+function killProp(p: (typeof propDestr)[number]): void {
+  p.dead = true;
+  p.obj.visible = false;
+  burstModelVoxels(p.model, { x: p.x, y: terrainHeight(p.x, p.z), z: p.z }, { yaw: p.yaw, scale: p.scale, max: 120, power: 0.9 });
+}
+
+/** Squared distance from point (px,pz) to segment (x0,z0)-(x1,z1). */
+function segDist2(px: number, pz: number, x0: number, z0: number, x1: number, z1: number): number {
+  const dx = x1 - x0, dz = z1 - z0;
+  const l2 = dx * dx + dz * dz;
+  const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - x0) * dx + (pz - z0) * dz) / l2));
+  const cx = x0 + dx * t, cz = z0 + dz * t;
+  return (px - cx) * (px - cx) + (pz - cz) * (pz - cz);
+}
+
+/** Blast-destroy scatter instances (trees/rocks) in a radius; each shatters into its
+ *  actual authored voxels (Teardown-style). Returns positions+kinds for extra FX. */
 export function destroyScatterInRadius(x: number, z: number, r: number): { x: number; z: number; kind: string }[] {
   const hit: { x: number; z: number; kind: string }[] = [];
+  const r2 = r * r;
   for (const d of destructibles) {
-    if (d.dead) continue;
-    if ((d.x - x) * (d.x - x) + (d.z - z) * (d.z - z) > r * r) continue;
-    d.dead = true;
-    d.mesh.setMatrixAt(d.idx, ZERO_MAT);
-    d.mesh.instanceMatrix.needsUpdate = true;
+    if (d.dead || (d.x - x) * (d.x - x) + (d.z - z) * (d.z - z) > r2) continue;
+    killScatter(d);
     hit.push({ x: d.x, z: d.z, kind: d.kind });
   }
+  for (const p of propDestr) {
+    if (p.dead || (p.x - x) * (p.x - x) + (p.z - z) * (p.z - z) > r2) continue;
+    killProp(p);
+    hit.push({ x: p.x, z: p.z, kind: p.model });
+  }
   return hit;
+}
+
+/** Approximate prop sizes for aim blocking: [radius m, height m]. */
+const PROP_SIZE: Record<string, [number, number]> = {
+  tree: [1.5, 9], pine: [1.5, 10], bush: [1.3, 1.8], rock: [1.8, 2.4],
+  hay: [1.6, 2.2], anchor: [0.9, 4.6], scarecrow: [0.8, 3.6],
+};
+
+/** Nearest 3D ray-param t where the crosshair ray hits a live prop/tree/rock
+ *  (cheap vertical-cylinder test). Props aren't sim colliders, so without this
+ *  the reticle lands on the terrain BEHIND them and rounds fly past. */
+export function aimBlockT(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxT: number): number {
+  const hyp = Math.hypot(dx, dz);
+  if (hyp < 1e-6) return maxT; // looking straight up/down
+  const rx = dx / hyp, rz = dz / hyp;
+  let best = maxT;
+  const test = (x: number, z: number, r: number, h: number): void => {
+    const relx = x - ox, relz = z - oz;
+    const along = relx * rx + relz * rz;         // horizontal meters to the prop axis
+    if (along < 6 || along > best * hyp) return; // behind us / beyond current best
+    if (Math.abs(relx * rz - relz * rx) > r) return; // ⟂ miss
+    const t3 = along / hyp;
+    const y = oy + dy * t3, gy = terrainHeight(x, z);
+    if (y < gy - 0.5 || y > gy + h) return;      // ray passes over/under it
+    best = t3;
+  };
+  for (const d of destructibles) {
+    if (d.dead) continue;
+    const s = PROP_SIZE[d.model ?? d.kind] ?? PROP_SIZE[d.kind] ?? [1.4, 3];
+    test(d.x, d.z, s[0], s[1]);
+  }
+  for (const p of propDestr) {
+    if (p.dead) continue;
+    const s = PROP_SIZE[p.model] ?? [1, 4];
+    test(p.x, p.z, s[0], s[1]);
+  }
+  return best;
+}
+
+/** Shot sweep: destroy scatter + props along the whole bullet path (single pass —
+ *  point-to-segment distance, no step sampling). Props aren't sim colliders, so
+ *  this is what makes "I shot the rock/scarecrow" actually kill it. */
+export function destroyScatterAlong(x0: number, z0: number, x1: number, z1: number, r: number): void {
+  const r2 = r * r;
+  for (const d of destructibles) {
+    if (!d.dead && segDist2(d.x, d.z, x0, z0, x1, z1) <= r2) killScatter(d);
+  }
+  for (const p of propDestr) {
+    if (!p.dead && segDist2(p.x, p.z, x0, z0, x1, z1) <= r2) killProp(p);
+  }
 }
 
 /** Cosmetic world damage: vermin smash fence pieces they touch; buildings darken + get
@@ -766,6 +873,7 @@ export function buildWorld(): THREE.Group {
   scarables.length = 0;
   collapsedStructures.clear();
   destructibles.length = 0;
+  propDestr.length = 0;
   const g = new THREE.Group();
   worldRoot = g;
 
@@ -900,10 +1008,18 @@ export function buildDome(): THREE.Mesh {
         float h = hex(vec2(vPos.x + vPos.y * 0.3, vPos.z + vPos.y * 0.3) * 0.06);
         float line = smoothstep(0.08, 0.02, h);
         float pulse = 0.5 + 0.5 * sin(uTime * 0.8 + vPos.y * 0.02);
-        vec3 dayCol = vec3(0.55, 0.8, 1.0);
-        vec3 nightCol = vec3(0.3, 0.9, 0.6);
+        // thick milky curtain: near-opaque at the base, thinning overhead so the sky stays readable
+        float yn = clamp(vPos.y / 590.0, 0.0, 1.0);
+        float wall = 1.0 - smoothstep(0.03, 0.55, yn);
+        // slow energy ripples climbing the wall
+        float ripple = 0.5 + 0.5 * sin(vPos.y * 0.045 - uTime * 1.1 + atan(vPos.z, vPos.x) * 5.0);
+        vec3 dayCol = vec3(0.72, 0.86, 1.0);
+        vec3 nightCol = vec3(0.35, 0.9, 0.65);
         vec3 col = mix(dayCol, nightCol, uNight);
-        float alpha = 0.035 + line * (0.05 + 0.05 * pulse) + uNight * 0.05;
+        float alpha = 0.05
+          + wall * (0.34 + 0.08 * ripple)
+          + line * (0.04 + 0.05 * pulse) * (0.4 + 0.6 * wall)
+          + uNight * 0.06;
         gl_FragColor = vec4(col, alpha);
       }
     `,

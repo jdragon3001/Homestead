@@ -9,6 +9,17 @@ import { damageEnemy, damageMechPart, damagePilot } from './combat';
 import { damageAllyPart } from './allies';
 import { skillMod } from './meta';
 import { clampToDome, resolveStatics } from './world';
+import { mdef } from './state';
+
+/** Body radius of a melee goal — mechs are wide, so reach is edge-to-edge, not to center. */
+function targetBodyR(state: GameState, g: { type: string; targetId: number }): number {
+  if (g.type !== 'attackMech') return 0;
+  if (g.targetId >= 1000) {
+    const a = state.allies.find((al) => al.id === g.targetId);
+    return a ? mdef(a.mech).radiusM : 0;
+  }
+  return mdef(state.mech).radiusM;
+}
 
 const W = DATA.world;
 const GW = W.goalWeights;
@@ -178,7 +189,7 @@ function attackTarget(state: GameState, e: EnemyState, dist: number, events: Sim
 
   // melee (skitter bite / bruiser slam / burrower claw / big-one stomp)
   const meleeDef = def as typeof DATA.enemies.skitter & { structureDamageMult?: number; stompAoeM?: number };
-  if ((meleeDef.attackRangeM ?? 0) <= 0 || dist > (meleeDef.attackRangeM ?? 1.6) * 1.4) return;
+  if ((meleeDef.attackRangeM ?? 0) <= 0 || dist > (meleeDef.attackRangeM ?? 1.6) * 1.4 + targetBodyR(state, g)) return;
   if (e.kind === 'burrower' && e.burrow !== 'surfaced') return;
   const sk = { ...DATA.enemies.skitter, attackDamage: meleeDef.attackDamage, attackRateS: meleeDef.attackRateS, attackDamageVsMechPart: e.kind === 'skitter' ? DATA.enemies.skitter.attackDamageVsMechPart : meleeDef.attackDamage };
   e.attackCd = sk.attackRateS;
@@ -291,12 +302,12 @@ function m3Behavior(state: GameState, e: EnemyState, defIn: (typeof DATA.enemies
     if (!m.destroyed && Math.hypot(m.pos.x - e.pos.x, m.pos.z - e.pos.z) < hitR) {
       endCharge(state, e, def, events);
       if (e.kind === 'big_one' && !m.braced) {
-        // grab-and-throw (§6): braced mechs hold the line (§5.6)
+        // grab-and-throw (§6): braced mechs hold the line (§5.6).
+        // Impulse (bleeds off in ~0.4s, total ≈ tossM) — the hull is hurled, not teleported.
         const bo = DATA.enemies.big_one;
         const a = rand(state.rng) * Math.PI * 2;
-        m.pos.x += Math.sin(a) * bo.grabThrowTossM;
-        m.pos.z += Math.cos(a) * bo.grabThrowTossM;
-        clampToDome(m.pos);
+        m.push = { x: Math.sin(a) * bo.grabThrowTossM * 6, z: Math.cos(a) * bo.grabThrowTossM * 6 };
+        m.staggerT = Math.max(m.staggerT, 0.6);
         damageMechPart(state, 'cab', bo.grabThrowDamage, events);
         events.push({ type: 'grabThrow', x: m.pos.x, z: m.pos.z });
       } else if (e.kind === 'big_one' && m.braced) {
@@ -377,9 +388,7 @@ function m3Behavior(state: GameState, e: EnemyState, defIn: (typeof DATA.enemies
         const m = state.mech;
         if (!m.destroyed && Math.hypot(m.pos.x - e.pos.x, m.pos.z - e.pos.z) < bu.emergeKnockbackM + def.radiusM) {
           const a = Math.atan2(m.pos.x - e.pos.x, m.pos.z - e.pos.z);
-          m.pos.x += Math.sin(a) * 3;
-          m.pos.z += Math.cos(a) * 3;
-          clampToDome(m.pos);
+          m.push = { x: (m.push?.x ?? 0) + Math.sin(a) * 18, z: (m.push?.z ?? 0) + Math.cos(a) * 18 }; // ≈3m shove
         }
       }
       return true; // untargetable + immobile during the telegraph
@@ -542,7 +551,6 @@ export function enemySystem(state: GameState, dt: number, events: SimEvent[]): v
     if (!pos) { chooseGoal(state, e); continue; }
     const dx = pos.x - e.pos.x, dz = pos.z - e.pos.z;
     const dist = Math.hypot(dx, dz);
-    e.yaw = Math.atan2(dx, dz);
 
     // desired stop distance
     let stopAt = 1.2;
@@ -560,20 +568,39 @@ export function enemySystem(state: GameState, dt: number, events: SimEvent[]): v
       if (legsGone >= 1) speed *= bo.legLossSpeedMult; // one leg → half speed, no charge
     }
 
+    // inertia: velocity ramps toward the desired heading — vermin arc into turns
+    // instead of pivoting on a dime; big bodies ramp slower (they read heavier)
+    e.vel ??= { x: 0, z: 0 };
+    let dvx = 0, dvz = 0;
     if (dist > stopAt + 0.3) {
-      e.pos.x += (dx / dist) * speed * dt;
-      e.pos.z += (dz / dist) * speed * dt;
+      dvx = (dx / dist) * speed;
+      dvz = (dz / dist) * speed;
+    } else if (e.kind === 'spitter' && e.goal!.type !== 'crops' && dist < DATA.enemies.spitter.preferredRangeMinM - 6 && !e.crawling) {
+      dvx = -(dx / dist) * speed * 0.7;
+      dvz = -(dz / dist) * speed * 0.7;
+    }
+    const accelK = Math.min(1, dt * (def.radiusM > 2 ? 3 : 8));
+    e.vel.x += (dvx - e.vel.x) * accelK;
+    e.vel.z += (dvz - e.vel.z) * accelK;
+    const spd = Math.hypot(e.vel.x, e.vel.z);
+    if (spd > 0.05) {
+      e.pos.x += e.vel.x * dt;
+      e.pos.z += e.vel.z * dt;
       clampToDome(e.pos);
       resolveStatics(e.pos, def.radiusM);
-    } else if (e.kind === 'spitter' && e.goal!.type !== 'crops' && dist < DATA.enemies.spitter.preferredRangeMinM - 6 && !e.crawling) {
-      e.pos.x -= (dx / dist) * speed * 0.7 * dt;
-      e.pos.z -= (dz / dist) * speed * 0.7 * dt;
     }
+    // facing slews toward actual travel (or the target when parked) — no snap turns
+    const wantYaw = spd > 0.4 ? Math.atan2(e.vel.x, e.vel.z) : Math.atan2(dx, dz);
+    let dyaw = wantYaw - e.yaw;
+    while (dyaw > Math.PI) dyaw -= 2 * Math.PI;
+    while (dyaw < -Math.PI) dyaw += 2 * Math.PI;
+    const turnRate = (def.radiusM > 2 ? 2.4 : 8) * dt;
+    e.yaw += Math.max(-turnRate, Math.min(turnRate, dyaw));
 
     // skitter gnaw attach chance when hugging the mech
     if (e.kind === 'skitter' && !e.attached && !e.dead && e.goal!.type === 'attackMech' && !state.mech.destroyed && state.player.mode === 'mech') {
       const dm = Math.hypot(state.mech.pos.x - e.pos.x, state.mech.pos.z - e.pos.z);
-      if (dm < DATA.enemies.skitter.gnawAttachRangeM && rand(state.rng) < 0.6 * dt) {
+      if (dm < DATA.enemies.skitter.gnawAttachRangeM + mdef(state.mech).radiusM && rand(state.rng) < 0.6 * dt) {
         e.attached = true;
         const parts: MechPartId[] = ['lLeg', 'rLeg', 'lArm', 'rArm'];
         e.attachedPart = parts[Math.floor(rand(state.rng) * parts.length)]!;

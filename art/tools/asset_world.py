@@ -222,3 +222,56 @@ def breach():
     m.box(-3, -1, 0, 7, 3, 1, gl2)
     m.set(0, -1, 3, gl2); m.set(-1, -1, 5, gl2); m.set(2, -1, 7, gl2)
     return m
+
+
+def bush(kind='round'):
+    """Low leaf blob for field scatter. ~7 voxels wide, chunky overlapping boxes."""
+    m = Vox()
+    lf, lfd, lfl = C('leaf'), C('leaf_dk'), C('leaf_lt')
+    if kind == 'wide':
+        m.box(-3, -2, 0, 7, 5, 2, lfd)
+        m.box(-2, -3, 1, 5, 7, 2, lf)
+        m.box(-1, -1, 2, 3, 3, 2, lfl)
+    else:
+        m.box(-2, -2, 0, 5, 5, 2, lfd)
+        m.box(-3, -1, 1, 7, 3, 2, lf)
+        m.box(-1, -2, 2, 3, 5, 1, lf)
+        m.box(-1, -1, 3, 2, 2, 1, lfl)
+    return m
+
+
+def bush_flowering():
+    m = bush('wide')
+    # scatter a few blossom voxels on the crown
+    for (x, y, z) in [(-2, 0, 2), (1, -2, 2), (0, 2, 2), (2, 1, 2), (-1, -1, 3)]:
+        m.set(x, y, z, C('cloth_red'))
+    m.set(0, 0, 4, C('lamp'))
+    return m
+
+
+def flower_patch():
+    """A few flower stalks on a grass base — replaces the smooth GLB flowers."""
+    m = Vox()
+    gr, st = C('grass'), C('leaf_dk')
+    petals = [C('cloth_red'), C('lamp'), C('shield_lt'), C('cat_yellow')]
+    m.box(-2, -2, 0, 5, 5, 1, gr)
+    spots = [(-1, -1), (1, 0), (0, 1), (-1, 1), (1, -1)]
+    for i, (x, y) in enumerate(spots):
+        m.set(x, y, 1, st)
+        m.set(x, y, 2, petals[i % len(petals)])
+    return m
+
+
+def anchor_post():
+    """Brace-spot winch post (PRD anchor points): stone footing, squared post,
+    winch drum + rope wraps. Replaces the ugly bare T-cross."""
+    m = Vox()
+    wd, wdd = C('wood'), C('wood_dk')
+    m.box(-2, -2, 0, 5, 5, 1, C('stone_dk'))       # stone footing pad
+    m.box(-1, -1, 1, 3, 3, 2, C('stone'))          # footing collar
+    m.box(-1, -1, 0, 2, 2, 9, wd)                  # main post
+    m.box(-1, -1, 4, 2, 2, 2, C('hay_dk'))         # rope wraps
+    m.box(-3, -1, 8, 6, 2, 2, wdd)                 # winch drum crossbeam
+    m.box(-3, -1, 7, 1, 2, 1, wdd); m.box(2, -1, 7, 1, 2, 1, wdd)  # drum cheeks
+    m.box(-1, -1, 10, 2, 2, 1, C('rust'))          # iron cap
+    return m

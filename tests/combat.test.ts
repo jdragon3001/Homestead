@@ -149,6 +149,7 @@ describe('locational damage — mech', () => {
     const s = newRun('c-leg');
     const events: SimEvent[] = [];
     damageMechPart(s, 'lLeg', DATA.mechs.workhorse.legHp, events);
+    run(s, 60, () => ({ ...emptyInput(), moveZ: 1 })); // spin up past the accel ramp
     const z0 = s.mech.pos.z;
     run(s, 60, () => ({ ...emptyInput(), moveZ: 1 }));
     expect(Math.abs(s.mech.pos.z - z0)).toBeCloseTo(DATA.mechs.workhorse.crawlSpeed, 1);

@@ -8,10 +8,14 @@ interface VoxPart {
   name: string;
   pivot: [number, number, number];
   geo: { p: number[]; n: number[]; c: number[]; i: number[] };
+  /** Raw sparse voxel grid [x,y,z,colorIdx,...] (authoring space) for per-voxel destruction. */
+  vox?: number[];
 }
 interface VoxModel {
   scale: number;
   parts: VoxPart[];
+  /** Only on the synthetic '_pal' entry: shared [r,g,b] palette for vox data. */
+  pal?: [number, number, number][];
 }
 
 let cache: Record<string, VoxModel> | null = null;
@@ -38,6 +42,42 @@ export function hasModel(name: string): boolean {
 }
 export function getModel(name: string): VoxModel | null {
   return cache ? cache[name] ?? null : null;
+}
+
+/** Shared palette for raw per-voxel data (colors as 0xRRGGBB ints). */
+let palHex: number[] | null = null;
+export function voxPalette(): number[] {
+  if (!palHex) {
+    const pal = cache?.['_pal']?.pal ?? [];
+    palHex = pal.map(([r, g, b]) => (r << 16) | (g << 8) | b);
+  }
+  return palHex;
+}
+
+export interface VoxCell { x: number; y: number; z: number; color: number }
+/** Raw voxels of a model in LOCAL three space (y-up, +z forward, scaled to meters).
+ *  x/y/z are the voxel CENTER; every voxel is an axis-aligned cube of edge = returned size. */
+export function voxCells(name: string): { cells: VoxCell[]; size: number } | null {
+  const m = getModel(name);
+  if (!m) return null;
+  const pal = voxPalette();
+  const s = m.scale;
+  const cells: VoxCell[] = [];
+  for (const pt of m.parts) {
+    const v = pt.vox;
+    if (!v) continue;
+    const [px, py, pz] = pt.pivot;
+    for (let k = 0; k < v.length; k += 4) {
+      // authoring (x,y,z) -> three (-(x+.5), z+.5, y+.5) * scale, + part pivot (already three-space)
+      cells.push({
+        x: -(v[k]! + 0.5) * s + px,
+        y: (v[k + 2]! + 0.5) * s + py,
+        z: (v[k + 1]! + 0.5) * s + pz,
+        color: pal[v[k + 3]!] ?? 0x888888,
+      });
+    }
+  }
+  return cells.length ? { cells, size: s } : null;
 }
 
 // Shared toon material with per-vertex color (the voxel palette).

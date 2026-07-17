@@ -35,7 +35,7 @@ const labelRoot = document.getElementById('lbl')!;
 const spinners: { grp: THREE.Group; tag: HTMLDivElement; top: THREE.Vector3 }[] = [];
 
 if (!params.get('rig')) void loadVoxels().then((models) => {
-  let names = Object.keys(models);
+  let names = Object.keys(models).filter((n) => !n.startsWith('_')); // '_pal' = palette entry, not a model
   if (only) names = names.filter((n) => only.split(',').includes(n));
   const mat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp() });
   const rows = Math.ceil(names.length / cols);

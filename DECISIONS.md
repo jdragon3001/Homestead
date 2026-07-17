@@ -110,3 +110,17 @@ Bright-extract + separable gaussian at quarter res, composited additively in the
 pass as the depth-edge outline. EffectComposer was rejected: its ping-pong render targets
 complicate the shared depth texture the outline needs, and double tone mapping is easy to
 trip. HDR-pushed MeshBasic colors (>1.0) mark emitters: headlamps, rift rings, windows.
+
+## D-019 (GFX11) Teardown-look overhaul: smooth ramp, baked voxel AO, per-voxel destruction
+Cel look dropped: toonRamp() is now a near-linear 64-step curve (one-file change keeps all
+MeshToonMaterial call sites), AgX tone mapping, sun shadow frustum fixed (updateProjectionMatrix
+was never called — shadows silently never landed). Exporter bakes 0fps-style per-corner AO +
+per-voxel color jitter into vertex colors (AO-nonuniform cells stay 1x1 quads so gradients
+interpolate correctly) and optionally ships the raw voxel grid ('vox' + '_pal') for destructibles.
+Destruction: buildings are their authored voxel models as InstancedMesh grids (~0.26 m cubes,
+per-voxel HP, char-darkening rim, noisy carve); a flood fill from the ground layer drops
+unsupported components — big ones fall as ONE rigid piece (mini InstancedMesh on a single Rapier
+cuboid body via the gibs lifecycle), small ones crumble through the pooled ballistic voxel-debris
+InstancedMesh (terrain bounce, settle-freeze, fade; no Rapier per cube). Props/enemies/missiles
+burst into their real authored voxels. // ponytail: debris collides with terrain only, not
+buildings — upgrade path is Rapier voxel colliders per structure if it ever reads wrong.

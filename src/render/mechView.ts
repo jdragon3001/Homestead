@@ -1,20 +1,53 @@
 // Procedural Workhorse: chunky welded-plate silhouette (Overview §2), named parts for
 // locational damage viz. Articulated hip/knee walk cycle, arm recoil, damage sparks (§4.1).
 import * as THREE from 'three';
+import { DATA } from '../core/data';
 import type { GameState, MechState } from '../sim/state';
 import { toon } from './toon';
 import { terrainHeight } from './terrain';
 import { isCrawling } from '../sim/state';
 import { loadSkinned, findClip } from './models';
 import { buildRig, voxelMaterial, buildMesh } from './voxel';
+import { BodyDyn, gaitWave, legPhase } from './gait';
+import { spawnVoxel } from './voxelDebris';
+
+function chassisTopSpeed(chassis: string): number {
+  return (DATA.mechs as Record<string, { overdriveSpeed?: number }>)[chassis]?.overdriveSpeed ?? 12;
+}
+
+/** Footfall dust + listener hook, shared by both rigs. */
+function footfall(m: MechState, B: { speedK: number; lowerYaw: number; phase: number }, onStep?: (k: number) => void): void {
+  const yaw = m.yaw + B.lowerYaw;
+  const sy = Math.sin(yaw), cy = Math.cos(yaw);
+  const side = (Math.floor(B.phase / Math.PI) % 2 === 0 ? 1 : -1) * 1.25;
+  const fx = m.pos.x + cy * side + sy * 0.8;
+  const fz = m.pos.z - sy * side + cy * 0.8;
+  const gy = terrainHeight(fx, fz);
+  const n = 2 + Math.round(B.speedK * 3);
+  for (let d = 0; d < n; d++) {
+    spawnVoxel(
+      fx + (Math.random() - 0.5) * 0.9, gy + 0.15, fz + (Math.random() - 0.5) * 0.9,
+      0.14 + Math.random() * 0.12, 0x99896a,
+      (Math.random() - 0.5) * 1.8, 0.7 + Math.random() * 1.4, (Math.random() - 0.5) * 1.8,
+      0.05,
+    );
+  }
+  onStep?.(B.speedK);
+}
+
+const CORRODE_TINT = new THREE.Color(0x3fae2a);
 
 export interface MechView {
   root: THREE.Group;
   parts: Record<string, THREE.Group>;
   chassis: string;
+  /** Gait phase the view actually rendered (footstep audio sync). */
+  walkPhase: number;
+  /** Set by the renderer on the player's view — fires on each footfall. */
+  onStep?: (speedK: number) => void;
   recoil(slot: string, weapon?: string): void;
   reloadAnim(slot: string, durS: number): void;
-  sync(m: MechState, walkPhase: number): void;
+  sync(m: MechState): void;
   /** 0=day 1=night — drives headlamp glow + spot beam. */
   setNight(amount: number): void;
 }
@@ -96,6 +129,12 @@ export function buildMech(chassis = 'workhorse'): MechView {
   const cab = groups['cab']!;
   const legGroups: Record<string, THREE.Group> = {};
   for (const k of ['lLeg', 'rLeg', 'lLeg2', 'rLeg2']) if (groups[k]) legGroups[k] = groups[k]!;
+  // lower body: legs pivot toward the direction of travel while the torso holds the aim —
+  // without this, strafing looks like the whole mech gliding sideways at an angle
+  const lower = new THREE.Group();
+  for (const g of Object.values(legGroups)) { root.remove(g); lower.add(g); }
+  root.add(lower);
+  root.rotation.order = 'YXZ'; // yaw first so lean/bank tilt in the mech's own frame
   const parts: Record<string, THREE.Group> = { cab, lArm: groups['lArm']!, rArm: groups['rArm']!, ...legGroups };
 
   // night headlamp: warm spot from the cab + a glow puck the bloom catches
@@ -170,27 +209,52 @@ export function buildMech(chassis = 'workhorse'): MechView {
   }
   let deathT = -1;
   const damageTint = new THREE.Color();
+  const tintCache = new Map<string, number>(); // part → last frac(+corroded flag); traverse only on change
   let lastT = performance.now();
+  const dyn = new BodyDyn(chassisTopSpeed(chassis));
+  const legBaseY: Record<string, number> = {};
+  for (const [k, g] of Object.entries(legGroups)) legBaseY[k] = g.position.y;
+  const cabBaseY = cab.position.y;
 
-  function sync(m: MechState, walkPhase: number): void {
+  function sync(m: MechState): void {
     const now = performance.now();
     const dt = Math.min(0.1, (now - lastT) / 1000);
     lastT = now;
     root.position.set(m.pos.x, 0, m.pos.z);
     root.rotation.y = m.yaw;
     const crawling = isCrawling(m);
+    const B = dyn.update(m.pos.x, m.pos.z, m.yaw, dt);
+    const walkPhase = B.phase;
+    api.walkPhase = walkPhase;
+    lower.rotation.y = B.lowerYaw;
     for (const [key, leg] of Object.entries(legGroups)) {
-      const phase = walkPhase + (key.endsWith('2') ? Math.PI / 2 : 0);
-      const dir = key.startsWith('l') ? 1 : -1;
-      leg.rotation.x = Math.sin(phase) * dir * (crawling ? 0.15 : 0.5);
+      const ph = legPhase(key, walkPhase);
+      if (crawling) { // surviving leg trails behind, twitching as the hull drags itself
+        leg.rotation.x = -0.9 + Math.sin(ph) * 0.12;
+        leg.rotation.z = 0;
+        leg.position.y = legBaseY[key]!;
+        continue;
+      }
+      // stance/swing stride: foot sweeps back under load, snaps forward with lift
+      const { swing, lift } = gaitWave(ph);
+      const amp = (0.3 + 0.28 * B.gaitK) * B.gaitK * B.jitter;
+      leg.rotation.x = swing * amp * Math.cos(B.sideA);
+      leg.rotation.z = swing * amp * Math.sin(B.sideA) * 0.7; // lateral pendulum = the side-step
+      leg.position.y = legBaseY[key]! + lift * 0.42 * B.gaitK;
     }
     updateWeapon('L', m.weapons.L.id);
     updateWeapon('R', m.weapons.R.id);
     updateWeapon('S', m.weapons.S.id);
-    root.position.y = terrainHeight(m.pos.x, m.pos.z) + (crawling ? -1.6 : Math.abs(Math.sin(walkPhase)) * 0.14);
-    root.rotation.x = crawling ? 0.35 : 0;
-    cab.rotation.z = crawling ? 0.1 : Math.sin(walkPhase) * 0.03;
-    cab.rotation.x = crawling ? 0 : Math.abs(Math.cos(walkPhase)) * 0.02;
+    // crawl: hull rests ON the ground and lurches forward with each drag stroke — no clipping under
+    root.position.y = terrainHeight(m.pos.x, m.pos.z) + (crawling ? -1.1 + Math.abs(Math.sin(walkPhase)) * 0.1 : B.bobY);
+    root.rotation.x = crawling ? 0.22 : B.leanF + B.slopeP;
+    root.rotation.z = crawling ? Math.sin(walkPhase) * 0.05 : -B.leanS + B.slopeR + B.swayZ;
+    // torso: counter-twist against the hips + stride sway + idle breathing
+    cab.rotation.y = -B.lowerYaw * 0.18 + Math.sin(walkPhase) * 0.02 * B.gaitK;
+    cab.rotation.z = crawling ? 0.1 : Math.sin(walkPhase) * 0.03 * B.gaitK;
+    cab.rotation.x = crawling ? 0 : Math.abs(Math.cos(walkPhase)) * 0.02 * B.gaitK;
+    cab.position.y = cabBaseY + B.breathe * 0.05 * (1 - B.gaitK) * (crawling ? 0 : 1);
+    if (B.stepped && !crawling && !m.destroyed && B.speedK > 0.2) footfall(m, B, api.onStep);
     if (m.destroyed) {
       if (deathT < 0) deathT = 0;
       deathT += dt;
@@ -207,7 +271,6 @@ export function buildMech(chassis = 'workhorse'): MechView {
     }
     deathT = -1;
     root.visible = true;
-    root.rotation.z = 0;
     for (const key of ['L', 'R'] as const) {
       recoilT[key] = Math.max(0, recoilT[key]! - dt * 6);
       sawT[key] = Math.max(0, sawT[key]! - dt * 2.2);
@@ -243,13 +306,16 @@ export function buildMech(chassis = 'workhorse'): MechView {
       const frac = pp.hp / pp.max;
       group.visible = pp.hp > 0 || key === 'cab';
       const corroded = m.corrode.some((c) => c.part === key);
+      const tintKey = frac + (corroded ? 100 : 0);
+      if (tintCache.get(key) === tintKey) continue; // hp unchanged since last frame — skip subtree walk
+      tintCache.set(key, tintKey);
       group.traverse((o) => {
         if (o instanceof THREE.Mesh && 'color' in (o.material as THREE.Material) && (o.material as THREE.Material).name !== 'headlamp') {
           const mat = o.material as THREE.MeshToonMaterial;
           const base = (mat.userData['base'] as THREE.Color | undefined) ?? (mat.userData['base'] = new THREE.Color(1, 1, 1)) as THREE.Color;
           damageTint.copy(base);
           if (frac < 1) damageTint.multiplyScalar(0.5 + 0.5 * Math.max(0.25, frac));
-          if (corroded) damageTint.lerp(new THREE.Color(0x3fae2a), 0.35);
+          if (corroded) damageTint.lerp(CORRODE_TINT, 0.35);
           mat.color.copy(damageTint);
         }
       });
@@ -261,7 +327,8 @@ export function buildMech(chassis = 'workhorse'): MechView {
     }
   }
 
-  return { root, parts, chassis, recoil, reloadAnim, sync, setNight };
+  const api: MechView = { root, parts, chassis, walkPhase: 0, recoil, reloadAnim, sync, setNight };
+  return api;
 }
 
 function buildMechProcedural(chassis = 'workhorse'): MechView {
@@ -331,6 +398,11 @@ function buildMechProcedural(chassis = 'workhorse'): MechView {
   }
   const lLeg = legGroups['lLeg']!;
   const rLeg = legGroups['rLeg']!;
+  // lower body yaws toward travel (torso holds the aim) — see the voxel rig for rationale
+  const lower = new THREE.Group();
+  for (const g of Object.values(legGroups)) { root.remove(g); lower.add(g); }
+  root.add(lower);
+  root.rotation.order = 'YXZ';
 
   const cab = new THREE.Group();
   // headlights: warm lamps + a real spot beam, faded in by the renderer at night
@@ -580,28 +652,53 @@ function buildMechProcedural(chassis = 'workhorse'): MechView {
   let deathT = -1; // seconds since destruction; -1 = alive
 
   const damageTint = new THREE.Color();
+  const tintCache = new Map<string, number>(); // part → last frac(+corroded flag); traverse only on change
   let lastT = performance.now();
-  function sync(m: MechState, walkPhase: number): void {
+  const dyn = new BodyDyn(chassisTopSpeed(chassis));
+  const legBaseY: Record<string, number> = {};
+  for (const [k, g] of Object.entries(legGroups)) legBaseY[k] = g.position.y;
+  const cabBaseY = cab.position.y;
+  function sync(m: MechState): void {
     const now = performance.now();
     const dt = Math.min(0.1, (now - lastT) / 1000);
     lastT = now;
     root.position.set(m.pos.x, 0, m.pos.z);
     root.rotation.y = m.yaw;
     const crawling = isCrawling(m);
-    // hip swing + knee bend, out of phase per leg (pairs offset for the Widow scuttle)
+    const B = dyn.update(m.pos.x, m.pos.z, m.yaw, dt);
+    const walkPhase = B.phase;
+    api.walkPhase = walkPhase;
+    lower.rotation.y = B.lowerYaw;
+    // stance/swing stride + knee bend during the swing (pairs offset for the Widow scuttle)
     let li = 0;
     for (const [key, leg] of Object.entries(legGroups)) {
-      const phase = walkPhase + (key.endsWith('2') ? Math.PI / 2 : 0);
-      const dir = key.startsWith('l') ? 1 : -1;
-      leg.rotation.x = Math.sin(phase) * dir * (crawling ? 0.15 : 0.55);
-      knees[li]!.rotation.x = crawling ? 0.2 : Math.max(0, -Math.sin(phase - 0.6) * dir) * 0.8;
+      const ph = legPhase(key, walkPhase);
+      if (crawling) { // surviving leg trails behind, twitching as the hull drags itself
+        leg.rotation.x = -0.9 + Math.sin(ph) * 0.12;
+        leg.rotation.z = 0;
+        leg.position.y = legBaseY[key]!;
+        knees[li]!.rotation.x = 0.5;
+        li++;
+        continue;
+      }
+      const { swing, lift } = gaitWave(ph);
+      const amp = (0.3 + 0.3 * B.gaitK) * B.gaitK * B.jitter;
+      leg.rotation.x = swing * amp * Math.cos(B.sideA);
+      leg.rotation.z = swing * amp * Math.sin(B.sideA) * 0.7;
+      leg.position.y = legBaseY[key]! + lift * 0.25 * B.gaitK;
+      knees[li]!.rotation.x = lift * 0.85 * Math.max(0.25, B.gaitK);
       li++;
     }
-    root.position.y = terrainHeight(m.pos.x, m.pos.z) + (crawling ? -1.6 : Math.abs(Math.sin(walkPhase)) * 0.14);
-    root.rotation.x = crawling ? 0.35 : 0;
-    // subtle cab sway with the gait
-    cab.rotation.z = crawling ? 0.1 : Math.sin(walkPhase) * 0.03;
-    cab.rotation.x = crawling ? 0 : Math.abs(Math.cos(walkPhase)) * 0.02;
+    // crawl: hull rests ON the ground and lurches with each drag stroke — no clipping under
+    root.position.y = terrainHeight(m.pos.x, m.pos.z) + (crawling ? -1.1 + Math.abs(Math.sin(walkPhase)) * 0.1 : B.bobY);
+    root.rotation.x = crawling ? 0.22 : B.leanF + B.slopeP;
+    root.rotation.z = crawling ? Math.sin(walkPhase) * 0.05 : -B.leanS + B.slopeR + B.swayZ;
+    // torso: counter-twist against the hips + stride sway + idle breathing
+    cab.rotation.y = -B.lowerYaw * 0.18 + Math.sin(walkPhase) * 0.02 * B.gaitK;
+    cab.rotation.z = crawling ? 0.1 : Math.sin(walkPhase) * 0.03 * B.gaitK;
+    cab.rotation.x = crawling ? 0 : Math.abs(Math.cos(walkPhase)) * 0.02 * B.gaitK;
+    cab.position.y = cabBaseY + B.breathe * 0.05 * (1 - B.gaitK) * (crawling ? 0 : 1);
+    if (B.stepped && !crawling && !m.destroyed && B.speedK > 0.2) footfall(m, B, api.onStep);
     if (m.destroyed) {
       if (deathT < 0) deathT = 0;
       deathT += dt;
@@ -618,7 +715,6 @@ function buildMechProcedural(chassis = 'workhorse'): MechView {
     }
     deathT = -1;
     root.visible = true;
-    root.rotation.z = 0; // clear any wreck tilt after a claim/rebuild revival
 
     // arm recoil kick / saw swing / reload dip (§13 anim tier)
     for (const key of ['L', 'R'] as const) {
@@ -659,16 +755,20 @@ function buildMechProcedural(chassis = 'workhorse'): MechView {
       const frac = p.hp / p.max;
       group.visible = p.hp > 0 || key === 'cab';
       const corroded = m.corrode.some((c) => c.part === key);
-      group.traverse((o) => {
-        if (o instanceof THREE.Mesh && 'color' in o.material && (o.material as THREE.Material).name !== 'headlamp') {
-          const mat = o.material as THREE.MeshToonMaterial;
-          const base = (mat.userData['base'] as THREE.Color | undefined) ?? (mat.userData['base'] = mat.color.clone()) as THREE.Color;
-          damageTint.copy(base);
-          if (frac < 1) damageTint.multiplyScalar(0.45 + 0.55 * Math.max(0.25, frac));
-          if (corroded) damageTint.lerp(new THREE.Color(0x3fae2a), 0.35);
-          mat.color.copy(damageTint);
-        }
-      });
+      const tintKey = frac + (corroded ? 100 : 0);
+      if (tintCache.get(key) !== tintKey) { // hp unchanged since last frame — skip subtree walk
+        tintCache.set(key, tintKey);
+        group.traverse((o) => {
+          if (o instanceof THREE.Mesh && 'color' in o.material && (o.material as THREE.Material).name !== 'headlamp') {
+            const mat = o.material as THREE.MeshToonMaterial;
+            const base = (mat.userData['base'] as THREE.Color | undefined) ?? (mat.userData['base'] = mat.color.clone()) as THREE.Color;
+            damageTint.copy(base);
+            if (frac < 1) damageTint.multiplyScalar(0.45 + 0.55 * Math.max(0.25, frac));
+            if (corroded) damageTint.lerp(CORRODE_TINT, 0.35);
+            mat.color.copy(damageTint);
+          }
+        });
+      }
       const spark = sparks.get(key);
       if (spark) spark.visible = p.hp > 0 && frac < 0.6 && Math.sin(now / 47 + key.length * 3) > (frac < 0.25 ? -0.2 : 0.55);
     }
@@ -679,7 +779,8 @@ function buildMechProcedural(chassis = 'workhorse'): MechView {
     }
   }
 
-  return { root, parts, chassis, recoil, reloadAnim, sync, setNight };
+  const api: MechView = { root, parts, chassis, walkPhase: 0, recoil, reloadAnim, sync, setNight };
+  return api;
 }
 
 export function buildPilot(): { root: THREE.Group; sync(state: GameState, walkPhase: number): void } {

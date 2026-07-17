@@ -5,6 +5,7 @@ import type { GameState } from '../sim/state';
 import { STRUCTURE_HEIGHT } from '../sim/state';
 import { terrainHeight } from './terrain';
 import { rayBoxMidChord } from './rayBox';
+import { aimBlockT } from './worldView';
 
 const C = DATA.world.camera;
 
@@ -55,6 +56,8 @@ export class CameraRig {
       const st = rayBoxMidChord(o.x, o.y, o.z, dir.x, dir.y, dir.z, s.x, s.z, s.w, s.d, STRUCTURE_HEIGHT[s.kind] ?? 8);
       if (st !== null && st < t) t = st;
     }
+    // trees/rocks/posts under the reticle block the ray too (they aren't sim colliders)
+    t = aimBlockT(o.x, o.y, o.z, dir.x, dir.y, dir.z, t);
     let tx = o.x + dir.x * t, tz = o.z + dir.z * t, ty = o.y + dir.y * t; // 3D reticle point (rises when aiming up)
     // enemy-aware snap: if a live enemy sits under the reticle ray, aim at IT, not the
     // ground behind it — this is what makes rounds land exactly on the target under the dot.
@@ -70,6 +73,16 @@ export class CameraRig {
       const edef = DATA.enemies[e.kind as keyof typeof DATA.enemies] as { radiusM?: number };
       if (perp > (edef?.radiusM ?? 1) + 2) continue;             // must be under the crosshair
       if (perp < bestPerp) { bestPerp = perp; tx = e.pos.x; tz = e.pos.z; ty = 1.6; }
+    }
+    // ally mechs under the reticle: aim at the hull, not the ground behind it
+    for (const a of state.allies) {
+      if (a.mech.destroyed) continue;
+      const relx = a.mech.pos.x - o.x, relz = a.mech.pos.z - o.z;
+      const along = relx * rx + relz * rz;
+      if (along < 6 || along > t + 30) continue;
+      const perp = Math.abs(relx * rz - relz * rx);
+      if (perp > 3.2) continue;
+      if (perp < bestPerp) { bestPerp = perp; tx = a.mech.pos.x; tz = a.mech.pos.z; ty = 3.2; }
     }
     this.lastAim.set(tx, ty, tz);
     this.lastAimDist = Math.hypot(tx - p.x, tz - p.z);

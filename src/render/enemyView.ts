@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { DATA } from '../core/data';
 import type { GameState } from '../sim/state';
 import { toonRamp } from './toon';
+
+const BURN_TINT = new THREE.Color(0x1a1208);
 import { terrainHeight } from './terrain';
 import { loadVoxels, buildGeo } from './voxel';
 
@@ -302,6 +304,10 @@ export class EnemyView {
   private color = new THREE.Color();
   private pulses = new Map<number, number>(); // id → time the lunge pulse started
   private deaths = new Map<number, number>(); // id → time first seen dead (fall-over anim)
+  // per-enemy gait: phase advances with the body's OWN movement — no treadmill
+  // bobbing while standing still, cadence tracks actual speed
+  private gaits = new Map<number, { x: number; z: number; phase: number; k: number }>();
+  private lastT = -1;
   // light species cast multiplying vertex hues; swapped to near-white once a GLB model
   // (which carries its own colors) replaces the procedural geo
   private base: Record<string, number> = { skitter: 0xcabce0, spitter: 0xc8e0b8, bruiser: 0xd8c0a8, shrieker: 0xe0d8b0, burrower: 0xd0c0a8, broodmother: 0xe0c0d8, big_one: 0xc0d0c0 };
@@ -350,6 +356,11 @@ export class EnemyView {
   }
 
   sync(state: GameState, timeS: number): void {
+    // prune expired pulses up-front — entries for enemies removed mid-pulse leaked forever
+    const nowMs = performance.now();
+    for (const [id, t0] of this.pulses) if (nowMs - t0 > 220) this.pulses.delete(id);
+    const dt = this.lastT < 0 ? 0 : Math.min(0.1, timeS - this.lastT);
+    this.lastT = timeS;
     const counts: Record<string, number> = { skitter: 0, spitter: 0, bruiser: 0, shrieker: 0, burrower: 0, broodmother: 0, big_one: 0, __mound: 0 };
     const base = this.base;
     for (const e of state.enemies) {
@@ -395,13 +406,24 @@ export class EnemyView {
         this.dummy.scale.set(1, 0.55, 1); // dragging low
         this.dummy.position.y = groundY + Math.sin(timeS * 6 + e.id) * 0.05;
       } else {
+        // gait phase from the body's own travel; stride scales with size, cadence with speed
+        let gs = this.gaits.get(e.id);
+        if (!gs) { gs = { x: e.pos.x, z: e.pos.z, phase: (e.id % 7) * 0.9, k: 0 }; this.gaits.set(e.id, gs); }
+        let spd = dt > 0.001 ? Math.hypot(e.pos.x - gs.x, e.pos.z - gs.z) / dt : 0;
+        if (spd > 20) spd = 0; // teleport (burrow hop, carry drop) — don't whip the gait
+        gs.x = e.pos.x; gs.z = e.pos.z;
+        const stride = def.radiusM * (1.1 + ((e.id % 5) * 0.09)); // per-critter cadence variation
+        gs.phase += (spd / stride) * Math.PI * dt * 2;
+        gs.k += (Math.min(1, spd / Math.max(1, def.speed)) - gs.k) * Math.min(1, dt * 8);
         const skitterScale = e.kind === 'skitter' ? 1 : e.kind === 'spitter' ? 1.4 : 1;
-        const gaitHz = e.kind === 'skitter' ? 14 : e.kind === 'shrieker' ? 0 : 6;
-        const bob = Math.abs(Math.sin(timeS * gaitHz + e.id * 1.7)) * 0.08;
+        const walking = e.kind !== 'shrieker';
+        const bob = walking ? Math.abs(Math.sin(gs.phase)) * 0.08 * gs.k : 0;
         this.dummy.scale.setScalar(skitterScale);
         this.dummy.position.y = groundY + bob;
-        // waddle roll: rocks side to side with the gait — reads as legs working
-        if (gaitHz > 0) this.dummy.rotation.z = Math.sin(timeS * gaitHz + e.id * 1.7) * (e.kind === 'big_one' ? 0.03 : 0.09);
+        // waddle roll rocks with the gait; settles out when the body stops
+        if (walking) this.dummy.rotation.z = Math.sin(gs.phase) * (e.kind === 'big_one' ? 0.035 : 0.09) * gs.k;
+        // idle life: a faint breath so parked vermin aren't statues
+        if (walking && gs.k < 0.15) this.dummy.position.y = groundY + Math.abs(Math.sin(timeS * 1.1 + e.id * 2.3)) * 0.02;
         // shriekers fly (§6) — wing crash puts them on the deck
         if (e.kind === 'shrieker' && e.flying) {
           this.dummy.position.y = groundY + 7 + Math.sin(timeS * 2.2 + e.id) * 0.8;
@@ -437,14 +459,15 @@ export class EnemyView {
       if (e.dead) this.color.multiplyScalar(0.35);
       else {
         this.color.multiplyScalar(0.55 + 0.45 * hpFrac);
-        if (e.burnT > 0) this.color.lerp(new THREE.Color(0x1a1208), 0.5);
+        if (e.burnT > 0) this.color.lerp(BURN_TINT, 0.5);
         if (e.kind === 'spitter' && e.sacHp === 0) this.color.multiplyScalar(0.7);
       }
       mesh.setColorAt(i, this.color);
     }
-    if (this.deaths.size > 0) {
+    if (this.deaths.size > 0 || this.gaits.size > state.enemies.length) {
       const liveIds = new Set(state.enemies.map((e) => e.id));
       for (const id of this.deaths.keys()) if (!liveIds.has(id)) this.deaths.delete(id);
+      for (const id of this.gaits.keys()) if (!liveIds.has(id)) this.gaits.delete(id);
     }
     for (const [kind, mesh] of Object.entries(this.meshes)) {
       mesh.count = counts[kind]!;

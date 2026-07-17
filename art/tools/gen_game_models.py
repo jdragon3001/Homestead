@@ -41,9 +41,9 @@ def _floor_and_scale(parts, target_h):
 MODELS = {}
 
 
-def static(name, vox, target_h):
+def static(name, vox, target_h, keep_vox=False):
     parts, scale = _floor_and_scale([('body', vox, (0, 0, 0))], target_h)
-    MODELS[name] = export_parts(parts, scale)
+    MODELS[name] = export_parts(parts, scale, include_vox=keep_vox)
 
 
 def rigged(name, parts, target_h):
@@ -57,29 +57,52 @@ ENEMY_H = {'skitter': 1.05, 'spitter': 2.0, 'bruiser': 2.6, 'shrieker': 1.35,
 for eid, fn in [('skitter', VN.skitter), ('spitter', VN.spitter), ('bruiser', VN.bruiser),
                 ('shrieker', VN.shrieker), ('burrower', VN.burrower),
                 ('broodmother', VN.broodmother), ('big_one', VN.bigone)]:
-    static(eid, fn(), ENEMY_H[eid])
+    static(eid, fn(), ENEMY_H[eid], keep_vox=True)  # deaths burst into real voxels
 
 # ---- scatter props + structures -------------------------------------
-static('tree', WD.tree(), 11.0)
-static('pine', WD.pine(), 13.0)
-static('rock', WD.rock(), 2.2)
-static('hay', FM.hay_bale(), 1.3)
-static('scarecrow', FM.scarecrow(), 2.2)
-static('crate', FM.crate(), 1.0)
-static('fence', FM.fence(), 1.2)
-static('water_tank', FM.water_tank(), 3.2)
-static('sprinkler', FM.sprinkler(), 1.1)
-static('barn', ST.barn(), 7.0)
-static('barn_open', ST.barn_open(), 7.0)
-static('farmhouse', ST.farmhouse(), 6.0)
-static('silo', ST.silo(), 9.0)
-static('bunker', ST.bunker(), 3.5)
-static('depot', ST.depot(), 5.0)
+# keep_vox: raw per-voxel grid ships to the engine so these shatter into real
+# voxel debris (props) or carve per-voxel (destructible buildings).
+static('tree', WD.tree(), 11.0, keep_vox=True)
+static('pine', WD.pine(), 13.0, keep_vox=True)
+static('rock', WD.rock(), 2.2, keep_vox=True)
+static('hay', FM.hay_bale(), 1.3, keep_vox=True)
+static('scarecrow', FM.scarecrow(), 2.2, keep_vox=True)
+static('crate', FM.crate(), 1.0, keep_vox=True)
+static('fence', FM.fence(), 1.2, keep_vox=True)
+static('water_tank', FM.water_tank(), 3.2, keep_vox=True)
+static('anchor', WD.anchor_post(), 3.4, keep_vox=True)
+static('bush', WD.bush(), 1.1, keep_vox=True)
+static('bush_wide', WD.bush('wide'), 0.9, keep_vox=True)
+static('bush_flowers', WD.bush_flowering(), 1.2, keep_vox=True)
+static('flowers', WD.flower_patch(), 0.5, keep_vox=True)
+static('sprinkler', FM.sprinkler(), 1.1, keep_vox=True)
+static('barn', ST.barn(), 7.0, keep_vox=True)
+static('barn_open', ST.barn_open(), 7.0, keep_vox=True)
+static('farmhouse', ST.farmhouse(), 6.0, keep_vox=True)
+static('silo', ST.silo(), 9.0, keep_vox=True)
+static('bunker', ST.bunker(), 3.5, keep_vox=True)
+static('depot', ST.depot(), 5.0, keep_vox=True)
 static('freighter', WD.freighter(), 8.0)
-static('turret_haybale', WD.turret_haybale(), 2.2)
-static('turret_watertank', WD.turret_watertank(), 3.4)
+static('turret_haybale', WD.turret_haybale(), 2.2, keep_vox=True)
+static('turret_watertank', WD.turret_watertank(), 3.4, keep_vox=True)
 static('silo_cannon', WD.silo_cannon(), 4.0)
 static('breach', WD.breach(), 3.0)
+
+# ---- ordnance: missile authored from voxels so it reads as voxel art up close
+from palette import C as _C
+
+
+def _missile():
+    m = Vox()
+    m.box(0, 0, 0, 3, 7, 3, _C('steel_lt'))            # body along +y (forward)
+    m.box(1, 7, 1, 1, 1, 1, _C('lamp_red'))            # nose tip
+    for (fx, fz) in ((-1, 1), (3, 1), (1, -1), (1, 3)):  # cross tail fins
+        m.box(fx, 0, fz, 1, 2, 1, _C('steel_dk'))
+    m.box(1, 0, 1, 1, 1, 1, _C('fire'))                # exhaust glow
+    return m
+
+
+static('missile', _missile(), 0.42, keep_vox=True)
 
 # ---- crops (crop() signature may or may not take an id) -------------
 import inspect
@@ -161,6 +184,8 @@ rigged('drone', [('body', WD.drone_utility(), (0, 0, 0))], 0.8)
 
 def write():
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    from palette import PAL
+    MODELS['_pal'] = {'scale': 0, 'parts': [], 'pal': PAL}  # shared palette for per-voxel 'vox' data
     with open(OUT, 'w') as f:
         json.dump(MODELS, f, separators=(',', ':'))
     kb = os.path.getsize(OUT) // 1024

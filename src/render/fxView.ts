@@ -4,6 +4,14 @@ import { DATA } from '../core/data';
 import type { GameState } from '../sim/state';
 import { terrainHeight } from './terrain';
 import { toonRamp } from './toon';
+import { buildMesh, loadVoxels } from './voxel';
+import { spawnVoxel } from './voxelDebris';
+
+// Shared unit geometries for transient FX (tracers/flashes/booms): allocating a fresh
+// geometry per shot leaks GPU buffers — long sessions bogged down from exactly this.
+const FX_BOX = new THREE.BoxGeometry(1, 1, 1);
+const FX_SPHERE = new THREE.SphereGeometry(1, 6, 6);
+const FX_BOOM = new THREE.SphereGeometry(1, 12, 10);
 import type { SimEvent } from '../sim/events';
 
 const V = DATA.vfx;
@@ -16,11 +24,13 @@ export class FxView {
   private tracers: Timed[] = [];
   private flashes: Timed[] = [];
   private booms: Timed[] = [];
-  private decals: THREE.Mesh[] = [];
+  private decalMesh: THREE.InstancedMesh; // ALL ground splats in one draw call (was decalCap meshes)
   private decalIdx = 0;
-  private craters: THREE.Group[] = [];
+  private decalDummy = new THREE.Object3D();
+  private decalColor = new THREE.Color();
+  private craterDiscs: THREE.Mesh[] = [];
+  private craterCubes: THREE.InstancedMesh; // all crater ejecta cubes in one draw call
   private craterIdx = 0;
-  private scorchMat = new THREE.MeshBasicMaterial({ color: 0x1c1a14, transparent: true, opacity: 0.7, depthWrite: false });
   private holeMat = new THREE.MeshBasicMaterial({ color: 0x120d09 }); // punched bullet hole on a wall
   private holes: THREE.Mesh[] = [];
   private holeIdx = 0;
@@ -31,8 +41,6 @@ export class FxView {
   private flameT = 0;
   private tracerMat = new THREE.MeshBasicMaterial({ color: 0xffd27a });
   private teslaMat = new THREE.MeshBasicMaterial({ color: 0x8ad8ff });
-  private ichorMat = new THREE.MeshBasicMaterial({ color: 0x3f7a2a, transparent: true, opacity: 0.85, depthWrite: false });
-  private bloodMat = new THREE.MeshBasicMaterial({ color: 0x6a1414, transparent: true, opacity: 0.85, depthWrite: false });
   private acidMat = new THREE.MeshBasicMaterial({ color: 0x59e84c, transparent: true, opacity: 0.5, depthWrite: false });
   private projMesh: THREE.InstancedMesh;
   private projColor = new THREE.Color();
@@ -43,36 +51,37 @@ export class FxView {
   private _mTarget = new THREE.Vector3();
 
   constructor(private scene: THREE.Scene) {
-    // decal pool (§1.3 cap, oldest-first reuse)
-    const geo = new THREE.CircleGeometry(0.6, 8);
+    // decal pool (§1.3 cap, oldest-first reuse) — one InstancedMesh: 400 splats = 1 draw call
+    this.decalMesh = new THREE.InstancedMesh(
+      new THREE.CircleGeometry(0.6, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false }),
+      V.decalCap,
+    );
+    this.decalMesh.renderOrder = 1;
+    this.decalMesh.frustumCulled = false; // splats spread map-wide; skip bounding-sphere churn
+    this.decalDummy.scale.setScalar(0); // unused slots collapse to nothing
+    this.decalDummy.updateMatrix();
     for (let i = 0; i < V.decalCap; i++) {
-      const d = new THREE.Mesh(geo, this.ichorMat);
-      d.rotation.x = -Math.PI / 2;
-      d.visible = false;
-      d.renderOrder = 1;
-      scene.add(d);
-      this.decals.push(d);
+      this.decalMesh.setMatrixAt(i, this.decalDummy.matrix);
+      this.decalMesh.setColorAt(i, this.decalColor.setHex(0xffffff));
     }
+    scene.add(this.decalMesh);
     // crater pool: a charred disc + a ring of dirt CUBES flung on the ground (terrain is
     // non-deformable, so a crater = scorched center + embedded voxel ejecta, not a floating dish).
-    const cubeGeo = new THREE.BoxGeometry(1, 1, 1);
+    // Ejecta cubes live in ONE InstancedMesh (was 20×14 individual shadow-casting meshes).
     const dirtMat = new THREE.MeshToonMaterial({ color: 0x5a4028, gradientMap: toonRamp() });
     const charMat = new THREE.MeshToonMaterial({ color: 0x241a12, gradientMap: toonRamp() });
+    this.craterCubes = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), dirtMat, 20 * 14);
+    this.craterCubes.castShadow = true;
+    this.craterCubes.frustumCulled = false;
+    for (let i = 0; i < 20 * 14; i++) this.craterCubes.setMatrixAt(i, this.decalDummy.matrix);
+    scene.add(this.craterCubes);
     for (let i = 0; i < 20; i++) {
-      const grp = new THREE.Group();
       const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 20), charMat);
       disc.rotation.x = -Math.PI / 2;
-      disc.position.y = 0.04;
-      disc.name = 'craterDisc';
-      grp.add(disc);
-      for (let k = 0; k < 14; k++) {
-        const cb = new THREE.Mesh(cubeGeo, dirtMat);
-        cb.castShadow = true;
-        grp.add(cb);
-      }
-      grp.visible = false;
-      scene.add(grp);
-      this.craters.push(grp);
+      disc.visible = false;
+      scene.add(disc);
+      this.craterDiscs.push(disc);
     }
     this.acidLight = new THREE.PointLight(0x4cff3c, 0, 26);
     scene.add(this.acidLight);
@@ -84,7 +93,7 @@ export class FxView {
     scene.add(this.flame);
     // in-flight ordnance (grenades, globs, missiles, mortar shells) — §13 'visible ordnance'
     this.projMesh = new THREE.InstancedMesh(
-      new THREE.SphereGeometry(0.28, 8, 6),
+      new THREE.BoxGeometry(0.34, 0.34, 0.34), // voxel ordnance, not smooth spheres
       new THREE.MeshBasicMaterial({ color: 0xffffff }),
       160,
     );
@@ -102,12 +111,15 @@ export class FxView {
       const g = new THREE.Group();
       const body = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 1.7, 8), bodyMat);
       body.rotation.x = Math.PI / 2; // length along +z
+      body.name = 'phBody';
       const nose = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.6, 8), noseMat);
       nose.rotation.x = Math.PI / 2; nose.position.z = 1.15;
+      nose.name = 'phBody';
       for (let f = 0; f < 4; f++) { // tail fins
         const fin = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.5, 0.5), bodyMat);
         fin.position.z = -0.7; fin.rotation.z = (f / 4) * Math.PI * 2;
         fin.position.x = Math.cos((f / 4) * Math.PI * 2) * 0.28; fin.position.y = Math.sin((f / 4) * Math.PI * 2) * 0.28;
+        fin.name = 'phBody';
         g.add(fin);
       }
       const exhaust = new THREE.Mesh(new THREE.ConeGeometry(0.3, 1.1, 8), exhaustMat);
@@ -117,6 +129,17 @@ export class FxView {
       scene.add(g);
       this.missiles.push(g);
     }
+    // swap the lathe placeholders for the authored voxel missile once voxels.json lands
+    void loadVoxels().then(() => {
+      for (const g of this.missiles) {
+        const vox = buildMesh('missile', 3.2); // ~2.4m long, chunky voxel ordnance
+        if (!vox) return;
+        const b = new THREE.Box3().setFromObject(vox);
+        vox.position.set(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -(b.min.z + b.max.z) / 2);
+        for (const ph of [...g.children]) if (ph.name === 'phBody') g.remove(ph);
+        g.add(vox);
+      }
+    });
   }
 
   handleEvent(e: SimEvent, state: GameState): void {
@@ -140,7 +163,8 @@ export class FxView {
           || weapon === 'grenade_pod' || weapon === 'mortar' || weapon === 'missile_rack';
         // muzzle flash + light (skip for melee swings and lightning)
         if (!isMelee && !isTesla) {
-          const fl = new THREE.Mesh(new THREE.SphereGeometry(wd?.pierce ? 0.55 : 0.4, 6, 6), this.tracerMat);
+          const fl = new THREE.Mesh(FX_SPHERE, this.tracerMat);
+          fl.scale.setScalar(wd?.pierce ? 0.55 : 0.4);
           fl.position.copy(from);
           this.scene.add(fl);
           this.flashes.push({ mesh: fl, t: V.muzzleFlashS, max: V.muzzleFlashS });
@@ -165,7 +189,8 @@ export class FxView {
           const spread = pellets > 1 ? (p / (pellets - 1) - 0.5) * 2 * (halfSpread + 0.04) : 0;
           const to = spread === 0 ? baseTo : baseTo.clone().sub(from).applyAxisAngle(UP, spread).add(from);
           const len = from.distanceTo(to);
-          const tr = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, len), this.tracerMat);
+          const tr = new THREE.Mesh(FX_BOX, this.tracerMat);
+          tr.scale.set(0.07, 0.07, len);
           tr.position.copy(from).add(to).multiplyScalar(0.5);
           tr.lookAt(to);
           this.scene.add(tr);
@@ -179,7 +204,8 @@ export class FxView {
         const from = new THREE.Vector3(x0, terrainHeight(x0, z0) + 2.2, z0);
         const to = new THREE.Vector3(x1, terrainHeight(x1, z1) + 1.4, z1);
         const len = from.distanceTo(to);
-        const bolt = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, len), this.teslaMat);
+        const bolt = new THREE.Mesh(FX_BOX, this.teslaMat);
+        bolt.scale.set(0.16, 0.16, len);
         bolt.position.copy(from).add(to).multiplyScalar(0.5);
         bolt.lookAt(to);
         this.scene.add(bolt);
@@ -199,32 +225,34 @@ export class FxView {
       }
       case 'ichor': {
         if (Math.random() > this.goreScale) break; // cosmetic-only rng is fine render-side
-        const d = this.decals[this.decalIdx]!;
-        this.decalIdx = (this.decalIdx + 1) % V.decalCap;
-        d.material = this.ichorMat;
-        d.visible = true;
-        d.position.set((e['x'] as number) + (Math.random() - 0.5) * 1.4, terrainHeight(e['x'] as number, e['z'] as number) + 0.02 + this.decalIdx * 0.00001, (e['z'] as number) + (Math.random() - 0.5) * 1.4);
-        d.scale.setScalar(0.6 + Math.random() * 1.2);
+        this.stampDecal((e['x'] as number) + (Math.random() - 0.5) * 1.4, (e['z'] as number) + (Math.random() - 0.5) * 1.4, 0.6 + Math.random() * 1.2, 0x3f7a2a);
         break;
       }
       case 'explosion':
       case 'sacDetonate': {
         const r = (e['r'] as number) ?? 4;
+        const bx = e['x'] as number, bz = e['z'] as number;
+        const by = terrainHeight(bx, bz);
         const b = new THREE.Mesh(
-          new THREE.SphereGeometry(1, 12, 10),
-          new THREE.MeshBasicMaterial({ color: e.type === 'explosion' ? 0xffa93c : 0x6cff4c, transparent: true, opacity: 0.8, depthWrite: false }),
+          FX_BOOM,
+          new THREE.MeshBasicMaterial({ color: e.type === 'explosion' ? 0xffa93c : 0x6cff4c, transparent: true, opacity: 0.7, depthWrite: false }),
         );
-        b.position.set(e['x'] as number, terrainHeight(e['x'] as number, e['z'] as number) + 2, e['z'] as number);
+        b.position.set(bx, by + 2, bz);
         b.userData['r'] = r;
         this.scene.add(b);
-        this.booms.push({ mesh: b, t: 0.35, max: 0.35 });
+        this.booms.push({ mesh: b, t: 0.28, max: 0.28 });
+        // chunky fire/ember voxels riding the blast — the fireball reads voxel-native, not a smooth dome
+        const emberCols = e.type === 'explosion' ? [0xffc873, 0xff8a3c, 0xe25428, 0x35281c] : [0x9cff6c, 0x6cd44c, 0x35401c];
+        const n = Math.min(34, 10 + Math.round(r * 4));
+        for (let i = 0; i < n; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const sp = 4 + Math.random() * (r * 1.6);
+          spawnVoxel(bx, by + 1 + Math.random() * 1.5, bz,
+            0.2 + Math.random() * 0.3, emberCols[Math.floor(Math.random() * emberCols.length)]!,
+            Math.cos(a) * sp, 3 + Math.random() * (r * 1.3), Math.sin(a) * sp, 1.2);
+        }
         // scorch decal
-        const d = this.decals[this.decalIdx]!;
-        this.decalIdx = (this.decalIdx + 1) % V.decalCap;
-        d.material = this.scorchMat;
-        d.visible = true;
-        d.position.set(e['x'] as number, terrainHeight(e['x'] as number, e['z'] as number) + 0.02, e['z'] as number);
-        d.scale.setScalar(r * 0.8);
+        this.stampDecal(e['x'] as number, e['z'] as number, r * 0.8, 0x1c1a14);
         // carved crater pit for real explosions (skip tiny sac pops)
         if (r >= 3) this.placeCrater(e['x'] as number, e['z'] as number, r);
         break;
@@ -267,44 +295,52 @@ export class FxView {
   bulletGroundHit(x: number, z: number): void {
     if (this.scorchCd > 0) return;
     this.scorchCd = 0.09;
-    const d = this.decals[this.decalIdx]!;
-    this.decalIdx = (this.decalIdx + 1) % V.decalCap;
-    d.material = this.scorchMat;
-    d.visible = true;
-    d.position.set(x + (Math.random() - 0.5) * 1.2, terrainHeight(x, z) + 0.02, z + (Math.random() - 0.5) * 1.2);
-    d.scale.setScalar(0.35 + Math.random() * 0.35);
+    this.stampDecal(x + (Math.random() - 0.5) * 1.2, z + (Math.random() - 0.5) * 1.2, 0.35 + Math.random() * 0.35, 0x1c1a14);
   }
 
   /** Red blood splatter decals for cattle/people deaths (bugs bleed green via 'ichor'). */
   bloodSplat(x: number, z: number, n = 3): void {
     for (let i = 0; i < n; i++) {
       if (Math.random() > this.goreScale) continue;
-      const d = this.decals[this.decalIdx]!;
-      this.decalIdx = (this.decalIdx + 1) % V.decalCap;
-      d.material = this.bloodMat;
-      d.visible = true;
-      d.position.set(x + (Math.random() - 0.5) * 2.4, terrainHeight(x, z) + 0.02, z + (Math.random() - 0.5) * 2.4);
-      d.scale.setScalar(0.7 + Math.random() * 1.3);
+      this.stampDecal(x + (Math.random() - 0.5) * 2.4, z + (Math.random() - 0.5) * 2.4, 0.7 + Math.random() * 1.3, 0x6a1414);
     }
+  }
+
+  /** Write one ground splat into the shared instanced decal pool (oldest slot reused). */
+  private stampDecal(x: number, z: number, scale: number, color: number): void {
+    const i = this.decalIdx;
+    this.decalIdx = (this.decalIdx + 1) % V.decalCap;
+    this.decalDummy.position.set(x, terrainHeight(x, z) + 0.02 + i * 0.00001, z); // tiny y-stagger avoids z-fighting
+    this.decalDummy.rotation.set(-Math.PI / 2, 0, 0);
+    this.decalDummy.scale.setScalar(scale);
+    this.decalDummy.updateMatrix();
+    this.decalMesh.setMatrixAt(i, this.decalDummy.matrix);
+    this.decalMesh.setColorAt(i, this.decalColor.setHex(color));
+    this.decalMesh.instanceMatrix.needsUpdate = true;
+    if (this.decalMesh.instanceColor) this.decalMesh.instanceColor.needsUpdate = true;
   }
 
   /** Scorched disc + a ring of dirt-cube ejecta thrown on the ground (terrain is non-deformable). */
   private placeCrater(x: number, z: number, r: number): void {
-    const grp = this.craters[this.craterIdx]!;
-    this.craterIdx = (this.craterIdx + 1) % this.craters.length;
+    const i = this.craterIdx;
+    this.craterIdx = (this.craterIdx + 1) % this.craterDiscs.length;
     const rad = Math.min(7, r * 0.85);
-    grp.position.set(x, terrainHeight(x, z), z);
-    grp.rotation.y = (this.craterIdx * 1.7) % 6.28;
-    for (const cb of grp.children) {
-      if (cb.name === 'craterDisc') { cb.scale.setScalar(rad); continue; }
+    const gy = terrainHeight(x, z);
+    const disc = this.craterDiscs[i]!;
+    disc.position.set(x, gy + 0.04, z);
+    disc.scale.setScalar(rad);
+    disc.visible = true;
+    for (let k = 0; k < 14; k++) { // this crater's 14 ejecta slots in the shared instanced pool
       const ang = Math.random() * Math.PI * 2;
       const dist = rad * (0.35 + Math.random() * 0.7);
       const cs = 0.4 + Math.random() * 1.0;
-      cb.position.set(Math.cos(ang) * dist, cs * 0.3, Math.sin(ang) * dist); // low, sitting on the ground
-      cb.scale.set(cs, cs * (0.5 + Math.random() * 0.5), cs);
-      cb.rotation.y = Math.random() * Math.PI;
+      this.decalDummy.position.set(x + Math.cos(ang) * dist, gy + cs * 0.3, z + Math.sin(ang) * dist);
+      this.decalDummy.rotation.set(0, Math.random() * Math.PI, 0);
+      this.decalDummy.scale.set(cs, cs * (0.5 + Math.random() * 0.5), cs);
+      this.decalDummy.updateMatrix();
+      this.craterCubes.setMatrixAt(i * 14 + k, this.decalDummy.matrix);
     }
-    grp.visible = true;
+    this.craterCubes.instanceMatrix.needsUpdate = true;
   }
 
   sync(state: GameState, dt: number): void {
@@ -315,6 +351,7 @@ export class FxView {
         it.t -= dt;
         if (it.t <= 0) {
           this.scene.remove(it.mesh);
+          if (pool === this.booms) ((it.mesh as THREE.Mesh).material as THREE.Material).dispose(); // per-boom material
           pool.splice(i, 1);
         } else if (pool === this.booms) {
           const k = 1 - it.t / it.max;

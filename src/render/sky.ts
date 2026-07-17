@@ -25,22 +25,25 @@ export class Sky {
   private firefliesMat!: THREE.PointsMaterial;
 
   constructor(private scene: THREE.Scene) {
-    this.sun = new THREE.DirectionalLight(0xfff2d8, 2.6);
+    this.sun = new THREE.DirectionalLight(0xffeac2, 3.6); // strong warm key — sun dominates, not ambient
     this.sun.position.set(100, 200, 50);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(3072, 3072);
-    this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.6;
-    this.sun.shadow.radius = 4; // soft PCF penumbra — natural, less hard-edged
+    this.sun.shadow.mapSize.set(4096, 4096);
+    this.sun.shadow.bias = -0.0002;
+    this.sun.shadow.normalBias = 0.15; // was 0.6 — that pushed shadows 0.6m off every voxel (floaty, detached)
+    this.sun.shadow.radius = 6; // soft PCF penumbra — natural, less hard-edged
     const cam = this.sun.shadow.camera;
     cam.left = cam.bottom = -120;
     cam.right = cam.top = 120;
     cam.far = 800;
-    this.ambient = new THREE.HemisphereLight(0xcfe8ff, 0x6a8a5a, 0.9);
-    // cool rim/back light opposite the sun — pops silhouettes, no shadow cost
-    this.rim = new THREE.DirectionalLight(0xa8c8ff, 0.55);
+    cam.updateProjectionMatrix(); // without this the frustum edits never apply → no shadows land
+    // dimmer, warmer fill: pale sky bounce + earthy ground bounce — the blue-heavy
+    // hemisphere was what read "electric"; sun now carries the scene
+    this.ambient = new THREE.HemisphereLight(0xd8e4ec, 0x6f5f48, 0.36); // low fill — sun-vs-shade contrast carries the look
+    // subtle neutral rim/back light opposite the sun — pops silhouettes, no shadow cost
+    this.rim = new THREE.DirectionalLight(0xd0d8e4, 0.28);
     scene.add(this.sun, this.sun.target, this.ambient, this.rim, this.rim.target);
-    scene.fog = new THREE.Fog(this.dayFog.clone(), 300, 1400); // haze the dome-edge treeline (R=590) into the horizon
+    scene.fog = new THREE.Fog(this.dayFog.clone(), 480, 1650); // haze only the far treeline — close fog read milky
 
     // gradient skydome (outside the energy dome)
     this.domeMat = new THREE.ShaderMaterial({
@@ -117,11 +120,11 @@ export class Sky {
     const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, fog: false });
     for (let i = 0; i < 14; i++) {
       const puff = new THREE.Group();
-      const blobs = 3 + Math.floor(crnd() * 3);
+      const blobs = 4 + Math.floor(crnd() * 4);
       for (let b = 0; b < blobs; b++) {
-        const m = new THREE.Mesh(new THREE.SphereGeometry(24 + crnd() * 22, 8, 6), cloudMat);
-        m.position.set((b - blobs / 2) * 30 + crnd() * 12, crnd() * 8, crnd() * 16);
-        m.scale.y = 0.45;
+        // chunky voxel slabs, not smooth spheres — clouds match the world's language
+        const m = new THREE.Mesh(new THREE.BoxGeometry(26 + crnd() * 26, 8 + crnd() * 7, 16 + crnd() * 14), cloudMat);
+        m.position.set((b - blobs / 2) * 24 + crnd() * 12, crnd() * 9 - (b % 2) * 4, crnd() * 16);
         puff.add(m);
       }
       const a = crnd() * Math.PI * 2;
@@ -161,7 +164,9 @@ export class Sky {
     }
     this.nightAmount = night;
 
-    const elev = ts.phase === 'day' ? Math.sin(sunFrac * Math.PI) * 0.9 + 0.1 : 0.5; // moon overhead
+    // cap the sun's noon height (~41°): a near-overhead key lights every wall face the same
+    // and the whole scene reads flat/uniform — a raking sun keeps faces differentiated all day
+    const elev = ts.phase === 'day' ? Math.sin(sunFrac * Math.PI) * 0.62 + 0.1 : 0.5; // moon overhead
     const az = ts.phase === 'day' ? sunFrac * Math.PI : 2.3;
     const r = 400;
     this.sun.position.set(
@@ -172,16 +177,16 @@ export class Sky {
     this.sun.target.position.set(focusX, 0, focusZ);
     this.rim.position.set(focusX * 2 - this.sun.position.x, this.sun.position.y * 0.5 + 60, focusZ * 2 - this.sun.position.z);
     this.rim.target.position.set(focusX, 0, focusZ);
-    this.rim.intensity = 0.55 - night * 0.25;
+    this.rim.intensity = 0.28 - night * 0.14;
 
-    const sunDay = new THREE.Color(0xfff2d8);
+    const sunDay = new THREE.Color(0xffeac2);
     const sunDusk = new THREE.Color(0xff9a5a);
     const moon = new THREE.Color(0x7a9ac8);
     const c = night < 0.5 ? sunDay.clone().lerp(sunDusk, night * 2) : sunDusk.clone().lerp(moon, (night - 0.5) * 2);
     this.sun.color.copy(c);
-    this.sun.intensity = 2.6 - night * 2.1;
-    this.ambient.intensity = 0.9 - night * 0.62;
-    this.ambient.color.set(night > 0.5 ? 0x33507a : 0xcfe8ff);
+    this.sun.intensity = 3.6 - night * 3.0;
+    this.ambient.intensity = 0.36 - night * 0.13;
+    this.ambient.color.set(night > 0.5 ? 0x33507a : 0xd8e4ec);
 
     const fog = night < 0.5
       ? this.dayFog.clone().lerp(this.duskFog, night * 2)

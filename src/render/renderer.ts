@@ -1,10 +1,10 @@
 // Render root. Reads GameState; never writes it (PRD §1.2).
 import * as THREE from 'three';
 import type { GameState } from '../sim/state';
-import { buildWorld, buildDome, syncWorldDamage, destroyScatterInRadius, breakPropsInRadius, hideStructureBodies } from './worldView';
+import { buildWorld, buildDome, syncWorldDamage, destroyScatterInRadius, destroyScatterAlong, breakPropsInRadius, hideStructureBodies } from './worldView';
 import { CubeStructures } from './voxStructures';
 import { buildTerrain, terrainHeight } from './terrain';
-import { buildMesh } from './voxel';
+import { buildGeo, buildMesh, loadVoxels, voxelMaterial } from './voxel';
 import { buildMech, buildPilot, type MechView } from './mechView';
 import { Sky } from './sky';
 import { CameraRig } from './cameraRig';
@@ -17,6 +17,7 @@ import { ArmoryView } from './armoryView';
 import type { SimEvent } from '../sim/events';
 import { DATA } from '../core/data';
 import { toonRamp } from './toon';
+import { burstModelVoxels, initVoxelDebris, spawnVoxel, stepVoxelDebris } from './voxelDebris';
 
 export class GameRenderer {
   renderer: THREE.WebGLRenderer;
@@ -43,9 +44,12 @@ export class GameRenderer {
   private terrain: THREE.Mesh;
   private dome: THREE.Mesh;
   walkPhase = 0; // exposed for footstep audio sync (G12c)
+  // player footfalls: a low rumble pulse, heavier at speed (trauma² keeps it subtle)
+  private playerStep = (speedK: number): void => { this.rig.addTrauma(0.02 + 0.05 * speedK); };
   private allyViews = new Map<number, MechView>();
   private lastPos = { x: 0, z: 0 };
   private millFans: THREE.Object3D[] | null = null;
+  private breachCache: Map<string, { glow: THREE.Mesh | undefined; rift: THREE.Object3D | undefined; streaks: THREE.Object3D | undefined }> | null = null;
   private clock = new THREE.Clock();
 
   constructor(container: HTMLElement) {
@@ -54,8 +58,8 @@ export class GameRenderer {
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.18;
+    this.renderer.toneMapping = THREE.AgXToneMapping; // filmic desaturating rolloff — kills the clipped plastic look
+    this.renderer.toneMappingExposure = 1.42;
     container.appendChild(this.renderer.domElement);
 
     this.rig = new CameraRig(container.clientWidth / container.clientHeight);
@@ -72,10 +76,22 @@ export class GameRenderer {
     this.armory = new ArmoryView(this.scene);
     this.fx = new FxView(this.scene);
     this.gibs = new GibSystem(this.scene);
+    initVoxelDebris(this.scene);
     this.cubeStructs = new CubeStructures(this.scene, this.gibs, hideStructureBodies);
-    this.crate = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.2, 1.6), new THREE.MeshToonMaterial({ color: 0xd8b04a }));
+    this.crate = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.2, 1.6), new THREE.MeshToonMaterial({ color: 0xd8b04a, gradientMap: toonRamp() }));
     this.crate.visible = false;
     this.scene.add(this.crate);
+    void loadVoxels().then(() => { // swap in the authored voxel crate once models land
+      const geo = buildGeo('crate');
+      if (!geo) return;
+      geo.computeBoundingBox();
+      const bb = geo.boundingBox!;
+      geo.translate(-(bb.min.x + bb.max.x) / 2, -(bb.min.y + bb.max.y) / 2, -(bb.min.z + bb.max.z) / 2);
+      geo.scale(1.5, 1.5, 1.5);
+      this.crate.geometry.dispose();
+      this.crate.geometry = geo;
+      this.crate.material = voxelMaterial();
+    });
     this.shield = new THREE.Mesh(
       new THREE.SphereGeometry(5.2, 20, 12),
       new THREE.MeshBasicMaterial({ color: 0x7ac8ff, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide }),
@@ -158,8 +174,11 @@ export class GameRenderer {
             const ax = (e['aimX'] as number | undefined) ?? state.mech.pos.x + Math.sin(yaw) * ad;
             const az = (e['aimZ'] as number | undefined) ?? state.mech.pos.z + Math.cos(yaw) * ad;
             const ay = (e['aimY'] as number | undefined) ?? 0;
-            for (const h of destroyScatterInRadius(ax, az, 2.2)) this.gibs.burst(h.x, h.z, h.kind === 'rock' ? 'mech' : 'debris', h.kind === 'rock' ? 5 : 9);
-            for (const h of breakPropsInRadius(ax, az, 2.6)) this.gibs.burst(h.x, h.z, h.kind === 'windmill' ? 'mech' : 'debris', h.kind === 'windmill' ? 14 : 5);
+            // rocks/trees/props aren't sim colliders, so the aim ray sails past them and lands
+            // on the terrain behind — sweep the WHOLE bullet path (one segment-distance pass)
+            const mx = state.mech.pos.x, mz = state.mech.pos.z;
+            destroyScatterAlong(mx + Math.sin(yaw) * 4, mz + Math.cos(yaw) * 4, ax, az, 1.9);
+            breakPropsInRadius(ax, az, 2.6);
             // only scorch the dirt when the round actually lands on the ground — not when aiming up or at a wall
             if (ay < 1.8) this.fx.bulletGroundHit(ax, az);
           }
@@ -167,10 +186,13 @@ export class GameRenderer {
         }
         case 'bulletImpact': {
           const ix = e['x'] as number, iy = e['y'] as number, iz = e['z'] as number;
-          if (e['surface'] === 'structure') { // carve real cubes out of the wall
-            this.cubeStructs.damageAt(ix, iy, iz, 1.7);
+          if (e['surface'] === 'structure') { // carve real voxels out of the wall
+            this.cubeStructs.damageAt(ix, iy, iz, 1.05); // head-sized bite per round; explosions carve big
           } else {
-            this.gibs.burst(ix, iz, 'debris', 2);
+            for (let k = 0; k < 3; k++) { // small dirt chips, not big gib boxes
+              spawnVoxel(ix, iy + 0.2, iz, 0.16 + Math.random() * 0.1, 0x6b5a44,
+                (Math.random() - 0.5) * 4, 2 + Math.random() * 3, (Math.random() - 0.5) * 4, 2);
+            }
           }
           break;
         }
@@ -189,9 +211,18 @@ export class GameRenderer {
         case 'gib':
           this.gibs.burst(e['x'] as number, e['z'] as number, 'vermin', V.gibsPerLegLoss);
           break;
-        case 'enemyKilled':
-          this.gibs.burst(e['x'] as number, e['z'] as number, 'vermin', V.gibsPerDeath);
+        case 'enemyKilled': {
+          const ex = e['x'] as number, ez = e['z'] as number;
+          this.gibs.burst(ex, ez, 'vermin', V.gibsPerDeath);
+          // the body itself blows apart into its authored voxels (gore-slider scaled)
+          const kind = e['kind'] as string | undefined;
+          const vn = Math.round(110 * this.gibs.goreScale);
+          if (kind && vn > 0) {
+            burstModelVoxels(kind, { x: ex, y: terrainHeight(ex, ez), z: ez },
+              { yaw: Math.random() * Math.PI * 2, max: kind === 'big_one' || kind === 'broodmother' ? vn * 3 : vn, power: 1.1, lifeS: 5 });
+          }
           break;
+        }
         case 'cattleKilled': {
           const c = state.cattle.find((v) => v.id === e['id']);
           const cx = (e['x'] as number | undefined) ?? c?.pos.x;
@@ -209,8 +240,7 @@ export class GameRenderer {
           this.fx.bloodSplat(state.pilot.pos.x, state.pilot.pos.z, 4);
           break;
         case 'structureDestroyed':
-          this.cubeStructs.collapseAt(e['x'] as number, e['z'] as number); // dump remaining cubes
-          this.gibs.burst(e['x'] as number, e['z'] as number, 'debris', 10); // dust/rubble
+          this.cubeStructs.collapseAt(e['x'] as number, e['z'] as number); // dump remaining voxels
           this.rig.addTrauma(1);
           break;
         case 'mechHit':
@@ -228,12 +258,10 @@ export class GameRenderer {
         case 'sacDetonate': {
           this.rig.addTrauma(V.traumaPerExplosion);
           const r = (e['r'] as number) ?? 4;
-          for (const h of destroyScatterInRadius(e['x'] as number, e['z'] as number, r * 1.15)) {
-            this.gibs.burst(h.x, h.z, h.kind === 'rock' ? 'mech' : 'debris', h.kind === 'rock' ? 7 : 12);
-          }
-          for (const h of breakPropsInRadius(e['x'] as number, e['z'] as number, r * 1.15)) {
-            this.gibs.burst(h.x, h.z, h.kind === 'windmill' ? 'mech' : 'debris', h.kind === 'windmill' ? 14 : 6);
-          }
+          const exX = e['x'] as number, exZ = e['z'] as number;
+          this.cubeStructs.damageAt(exX, terrainHeight(exX, exZ) + 1.5, exZ, Math.min(r, 5)); // blast carves real holes
+          destroyScatterInRadius(exX, exZ, r * 1.15); // props shatter into their own voxels
+          breakPropsInRadius(exX, exZ, r * 1.15);
           break;
         }
         case 'siloImpact':
@@ -295,9 +323,20 @@ export class GameRenderer {
     const planned = new Set(state.nightPlan?.breaches.map((b) => b.nodeId) ?? []);
     const opened = new Set(state.director.opened);
     const isNight = state.time.phase === 'night';
+    if (!this.breachCache) { // getObjectByName is a full-graph string search — do it once, not per frame
+      this.breachCache = new Map();
+      for (const node of DATA.world.breachNodes) {
+        const rift = this.world.getObjectByName(`rift-${node.id}`);
+        this.breachCache.set(node.id, {
+          glow: this.world.getObjectByName(`breach-${node.id}`)?.getObjectByName('glow') as THREE.Mesh | undefined,
+          rift,
+          streaks: rift?.getObjectByName('riftStreaks'),
+        });
+      }
+    }
     for (const node of DATA.world.breachNodes) {
-      const cluster = this.world.getObjectByName(`breach-${node.id}`);
-      const glow = cluster?.getObjectByName('glow') as THREE.Mesh | undefined;
+      const cached = this.breachCache.get(node.id);
+      const glow = cached?.glow;
       if (!glow) continue;
       if (isNight && opened.has(node.id)) {
         glow.visible = true;
@@ -309,14 +348,14 @@ export class GameRenderer {
         glow.visible = false;
       }
       // rift ring: torn open while the breach feeds, breathing slowly
-      const rift = this.world.getObjectByName(`rift-${node.id}`);
+      const rift = cached?.rift;
       if (rift) {
         const open = isNight && opened.has(node.id);
         rift.visible = open;
         if (open) {
           const t = performance.now() / 1000;
           rift.scale.setScalar(1 + Math.sin(t * 0.9 + node.x * 0.01) * 0.06);
-          const streaks = rift.getObjectByName('riftStreaks');
+          const streaks = cached?.streaks;
           if (streaks) streaks.rotation.z = t * 0.35;
         }
       }
@@ -326,8 +365,12 @@ export class GameRenderer {
       this.scene.remove(this.mechView.root);
       this.mechView = buildMech(state.mech.chassis);
       this.scene.add(this.mechView.root);
+      this.mechView.onStep = this.playerStep;
     }
-    this.mechView.sync(state.mech, this.walkPhase);
+    this.mechView.onStep ??= this.playerStep;
+    this.mechView.sync(state.mech);
+    // footstep audio follows the feet the player actually sees
+    if (state.player.mode === 'mech') this.walkPhase = this.mechView.walkPhase;
     if (this.showroomBarn) { // stand the mech on the bay pad, 3/4 turn, no walk bob
       const b = this.showroomBarn;
       this.mechView.root.position.set(b.x, terrainHeight(b.x, b.z) + 0.3, b.z); // on the pad
@@ -344,7 +387,7 @@ export class GameRenderer {
         body.position.y = -0.4;
         g.add(body);
       } else {
-        g.add(new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.25, 0.9), new THREE.MeshToonMaterial({ color: 0xd8d0b8 })));
+        g.add(new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.25, 0.9), new THREE.MeshToonMaterial({ color: 0xd8d0b8, gradientMap: toonRamp() })));
       }
       // single spinning tic-tac-toe (#) main rotor
       const rotor = new THREE.Group();
@@ -382,11 +425,13 @@ export class GameRenderer {
         this.scene.add(v.root);
         this.allyViews.set(a.id, v);
       }
-      v.sync(a.mech, performance.now() / 180 + a.id);
+      v.sync(a.mech); // gait phase is view-owned — allies animate from their own movement
       v.setNight(a.mech.destroyed ? 0 : this.sky.nightAmount);
     }
     this.fx.sync(state, dt);
     this.gibs.step(dt);
+    stepVoxelDebris(dt);
+    this.cubeStructs.step(dt); // detach unsupported voxel chunks (amortized flood fill)
     // shield bubble + rail beam flash
     this.shield.visible = state.mech.back.activeT > 0 && !state.mech.destroyed;
     if (this.shield.visible) {

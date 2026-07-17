@@ -14,6 +14,6 @@ describe('data files (criterion 7: all tuning from /data JSON, schema-validated)
     // §4 table spot checks
     expect(DATA.mechs.widow.legs).toBe(4);
     expect(DATA.mechs.jackknife.exotic).toBe(true);
-    expect(DATA.mechs.longstride.walkSpeed).toBe(8.5);
+    expect(DATA.mechs.longstride.walkSpeed).toBe(11);
   });
 });

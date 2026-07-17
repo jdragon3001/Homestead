@@ -62,6 +62,18 @@ export function mechSystem(s: GameState, input: TickInput, dt: number, events: S
   }
   const canOverdrive = m.ventT === 0 && !mechCrawling(s);
 
+  // knockback impulse: a throw slides the hull across the ground (~0.4s), never teleports
+  m.push ??= { x: 0, z: 0 };
+  if (Math.hypot(m.push.x, m.push.z) > 0.1) {
+    m.pos.x += m.push.x * dt;
+    m.pos.z += m.push.z * dt;
+    const k = Math.exp(-6 * dt);
+    m.push.x *= k;
+    m.push.z *= k;
+    clampToDome(m.pos);
+    resolveStatics(m.pos, def.radiusM);
+  }
+
   m.staggerT = Math.max(0, m.staggerT - dt);
   if (s.player.mode === 'mech') {
     // --- brace (§5.6): quick interact tap at an anchor toggles the locked stance
@@ -76,21 +88,23 @@ export function mechSystem(s: GameState, input: TickInput, dt: number, events: S
     }
     if (m.braced && !nearAnchor(m.pos)) m.braced = false;
 
-    // --- steering: mech faces aim yaw (−80% turn rate while braced §5.6)
-    if (m.braced) {
+    // --- steering: mech slews toward aim yaw at chassis turn rate — tonnage means
+    // the hull swings, it doesn't snap (−80% rate while braced §5.6)
+    {
       let diff = input.yaw - m.yaw;
       while (diff > Math.PI) diff -= 2 * Math.PI;
       while (diff < -Math.PI) diff += 2 * Math.PI;
-      const maxTurn = def.turnRateRadS * 0.2 * dt;
+      const maxTurn = def.turnRateRadS * (m.braced ? 0.2 : 1) * dt;
       m.yaw += Math.max(-maxTurn, Math.min(maxTurn, diff));
-    } else {
-      m.yaw = input.yaw;
+      if (Math.abs(diff) <= maxTurn) m.yaw = input.yaw; // settle exactly — no residual creep
     }
     // elevation the guns actually fire at (muzzle→reticle), so the arms point where rounds go
     const dxz = Math.hypot(input.aimX - m.pos.x, input.aimZ - m.pos.z) || 1;
     m.aimPitch = Math.atan2(input.aimY - 4.7, dxz);
     const mag = Math.hypot(input.moveX, input.moveZ);
     m.overdriving = false;
+    m.vel ??= { x: 0, z: 0 }; // saves from before velocity existed
+    let dvx = 0, dvz = 0; // desired velocity this tick
     if (mag > 0.01 && m.loadoutSwapT <= 0 && !m.braced && m.staggerT <= 0) {
       const overdrive = input.sprint && canOverdrive;
       m.overdriving = overdrive;
@@ -113,8 +127,16 @@ export function mechSystem(s: GameState, input: TickInput, dt: number, events: S
       const nz = input.moveZ / Math.max(1, mag);
       // camera basis: forward=(sin,cos), right=forward×up=(-cos,sin)
       const cos = Math.cos(input.yaw), sin = Math.sin(input.yaw);
-      m.pos.x += (nz * sin - nx * cos) * speed * dt;
-      m.pos.z += (nz * cos + nx * sin) * speed * dt;
+      dvx = (nz * sin - nx * cos) * speed;
+      dvz = (nz * cos + nx * sin) * speed;
+    }
+    // tonnage: ramp toward the stick (≈0.4s to speed), brake a touch quicker on release
+    const accelK = Math.min(1, dt * (mag > 0.01 ? 7 : 10));
+    m.vel.x += (dvx - m.vel.x) * accelK;
+    m.vel.z += (dvz - m.vel.z) * accelK;
+    if (Math.hypot(m.vel.x, m.vel.z) > 0.05) {
+      m.pos.x += m.vel.x * dt;
+      m.pos.z += m.vel.z * dt;
       clampToDome(m.pos);
       resolveStatics(m.pos, def.radiusM);
     }

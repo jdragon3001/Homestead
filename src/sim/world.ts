@@ -59,8 +59,34 @@ export function killStructureCollider(x: number, z: number): void {
   }
 }
 
+// Scatter colliders (tree trunks, rocks): the render layer owns placement and
+// registers each blocking prop here, so entities stop clipping through them.
+// Sim-only runs (tests) simply have none registered — behavior unchanged.
+interface PropCol { x: number; z: number; r: number; dead: boolean }
+const propCols: PropCol[] = [];
+export function registerPropCollider(x: number, z: number, r: number): number {
+  propCols.push({ x, z, r, dead: false });
+  return propCols.length - 1;
+}
+export function killPropCollider(idx: number): void {
+  const c = propCols[idx];
+  if (c) c.dead = true;
+}
+export function resetPropColliders(): void { propCols.length = 0; }
+
 /** Push a circle out of building AABBs (cheapest-axis resolution). Wrecked buildings don't block. */
 export function resolveStatics(p: Vec2, radius: number): void {
+  for (const c of propCols) {
+    if (c.dead) continue;
+    const dx = p.x - c.x, dz = p.z - c.z;
+    const rr = c.r + radius;
+    const d2 = dx * dx + dz * dz;
+    if (d2 >= rr * rr) continue;
+    const d = Math.sqrt(d2);
+    if (d < 0.001) { p.x = c.x + rr; continue; } // dead-center: deterministic +x pushout
+    p.x = c.x + (dx / d) * rr;
+    p.z = c.z + (dz / d) * rr;
+  }
   for (let i = 0; i < staticBoxes.length; i++) {
     if (boxDead[i]) continue;
     const b = staticBoxes[i]!;

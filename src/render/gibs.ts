@@ -7,8 +7,12 @@ import { toon } from './toon';
 
 const V = DATA.vfx;
 
+// ONE shared unit-cube geometry for every gib — per-spawn BoxGeometry allocations
+// leaked GPU buffers every burst and were the main source of long-session lag.
+const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
+
 interface Gib {
-  mesh: THREE.Mesh;
+  mesh: THREE.Object3D;
   body: RAPIER_NS.RigidBody | null;
   t: number;
 }
@@ -45,17 +49,19 @@ export class GibSystem {
     if (!this.RAPIER || !this.world) return;
     // gore kinds scale with the slider; structural debris always spawns (not "gore")
     const n = kind === 'debris' ? count : Math.round(count * this.goreScale);
-    const big = kind === 'debris';
+    const big = false; // big boxes read as non-voxel junk — everything stays voxel-sized
     const mat = this.mats[kind] ?? this.mats['vermin']!;
     for (let i = 0; i < n; i++) {
-      if (this.gibs.filter((g) => g.body !== null).length >= V.gibCap) break;
+      // cap counts EVERY live mesh (frozen ones included) — each is a draw call + shadow draw
+      if (this.gibs.length >= V.gibCap) break;
       const R = this.RAPIER;
       const size = big ? 0.4 + Math.random() * 0.7 : 0.16 + Math.random() * 0.26;
       const spread = big ? 4 : 1;
       const dropH = big ? 2.5 + Math.random() * 5 : 1.2 + Math.random();
       const upV = big ? 3 + Math.random() * 6 : 5 + Math.random() * 8;
       const sideV = big ? 7 : 12;
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(size, size * (big ? 0.9 : 0.7), size * 1.3), mat);
+      const mesh = new THREE.Mesh(UNIT_BOX, mat);
+      mesh.scale.set(size, size * (big ? 0.9 : 0.7), size * 1.3);
       mesh.castShadow = true;
       this.scene.add(mesh);
       const body = this.world.createRigidBody(
@@ -69,86 +75,52 @@ export class GibSystem {
     }
   }
 
-  private chunkMats: Record<string, THREE.MeshToonMaterial> = {
-    barn: toon(0xa83a30), farmhouse: toon(0xdccaa8), silo: toon(0xbfc6cc), waterTower: toon(0x9aa3ab),
-  };
-  private chunkHeights: Record<string, number> = { barn: 9, farmhouse: 6, silo: 13, waterTower: 8 };
-  /** Big structural chunks (roof/wall pieces) that topple from a collapsing building — reads as
-   *  falling apart, not a particle puff. Sized to the footprint, thrown outward from centre. */
-  chunkBurst(x: number, z: number, w: number, d: number, kind: string): void {
-    if (!this.RAPIER || !this.world) return;
+  /** A detached voxel cluster that falls as ONE rigid piece (Teardown-style chunk):
+   *  a mini InstancedMesh of the cluster's actual voxels riding a single Rapier body
+   *  (cuboid ≈ cluster AABB). Reuses the normal gib freeze/despawn lifecycle. */
+  chunkOfVoxels(cells: { x: number; y: number; z: number; color: number }[], size: number, mat: THREE.Material): void {
+    if (!this.RAPIER || !this.world || cells.length === 0) return;
+    if (this.gibs.length >= V.gibCap) return;
     const R = this.RAPIER;
-    const mat = this.chunkMats[kind] ?? this.mats['debris']!;
-    const H = this.chunkHeights[kind] ?? 6;
-    const n = 10;
-    for (let i = 0; i < n; i++) {
-      if (this.gibs.filter((g) => g.body !== null).length >= V.gibCap) break;
-      const size = 1.3 + Math.random() * 2.3;                       // 1.3–3.6m building pieces
-      const px = x + (Math.random() - 0.5) * w, pz = z + (Math.random() - 0.5) * d;
-      const py = 1 + Math.random() * H * 0.8;
-      const ox = px - x, oz = pz - z, ol = Math.hypot(ox, oz) || 1; // shove outward from centre
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(size, size * (0.6 + Math.random() * 0.5), size * (0.7 + Math.random() * 0.6)), mat);
-      mesh.castShadow = true;
-      this.scene.add(mesh);
-      const body = this.world.createRigidBody(
-        R.RigidBodyDesc.dynamic()
-          .setTranslation(px, py, pz)
-          .setLinvel((ox / ol) * (2 + Math.random() * 5), 2 + Math.random() * 5, (oz / ol) * (2 + Math.random() * 5))
-          .setAngvel({ x: (Math.random() - 0.5) * 6, y: (Math.random() - 0.5) * 6, z: (Math.random() - 0.5) * 6 }),
-      );
-      this.world.createCollider(R.ColliderDesc.cuboid(size / 2, size / 3, size / 1.6).setRestitution(0.2), body);
-      this.gibs.push({ mesh, body, t: 0 });
+    let mnx = 1e9, mny = 1e9, mnz = 1e9, mxx = -1e9, mxy = -1e9, mxz = -1e9;
+    for (const c of cells) {
+      mnx = Math.min(mnx, c.x); mxx = Math.max(mxx, c.x);
+      mny = Math.min(mny, c.y); mxy = Math.max(mxy, c.y);
+      mnz = Math.min(mnz, c.z); mxz = Math.max(mxz, c.z);
     }
-  }
-
-  private shedMats = new Map<number, THREE.MeshToonMaterial>();
-  /** One voxel cube knocked out of a structure — falls with a little outward toss. Used by CubeStructures. */
-  shedCube(x: number, y: number, z: number, size: number, color: number): void {
-    if (!this.RAPIER || !this.world) return;
-    if (this.gibs.filter((g) => g.body !== null).length >= V.gibCap) return;
-    const R = this.RAPIER;
-    let mat = this.shedMats.get(color);
-    if (!mat) { mat = toon(color); this.shedMats.set(color, mat); }
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), mat);
+    const cx = (mnx + mxx) / 2, cy = (mny + mxy) / 2, cz = (mnz + mxz) / 2;
+    const mesh = new THREE.InstancedMesh(UNIT_BOX, mat, cells.length); // shared geo; size lives in the matrices
+    const d = new THREE.Object3D();
+    d.scale.setScalar(size);
+    const col = new THREE.Color();
+    cells.forEach((c, i) => {
+      d.position.set(c.x - cx, c.y - cy, c.z - cz);
+      d.updateMatrix();
+      mesh.setMatrixAt(i, d.matrix);
+      mesh.setColorAt(i, col.setHex(c.color));
+    });
     mesh.castShadow = true;
     this.scene.add(mesh);
     const body = this.world.createRigidBody(
       R.RigidBodyDesc.dynamic()
-        .setTranslation(x, y, z)
-        .setLinvel((Math.random() - 0.5) * 3.5, 0.5 + Math.random() * 2.5, (Math.random() - 0.5) * 3.5)
-        .setAngvel({ x: (Math.random() - 0.5) * 6, y: (Math.random() - 0.5) * 6, z: (Math.random() - 0.5) * 6 }),
+        .setTranslation(cx, cy, cz)
+        .setLinvel((Math.random() - 0.5) * 1.2, -0.5, (Math.random() - 0.5) * 1.2)
+        .setAngvel({ x: (Math.random() - 0.5) * 1.5, y: (Math.random() - 0.5) * 1.5, z: (Math.random() - 0.5) * 1.5 }),
     );
-    this.world.createCollider(R.ColliderDesc.cuboid(size / 2, size / 2, size / 2).setRestitution(0.15), body);
-    this.gibs.push({ mesh, body, t: 0 });
-  }
-
-  private chipCd = 0;
-  /** A single building-colored shard knocked off the wall where a round hit — flies back at the shooter.
-   *  Throttled so autofire/pellet spreads don't flood the pool. */
-  chip(x: number, y: number, z: number, vx: number, vz: number, kind: string): void {
-    if (!this.RAPIER || !this.world || this.chipCd > 0) return;
-    if (this.gibs.filter((g) => g.body !== null).length >= V.gibCap) return;
-    this.chipCd = 0.05;
-    const R = this.RAPIER;
-    const mat = this.chunkMats[kind] ?? this.mats['debris']!;
-    const size = 0.35 + Math.random() * 0.6;
-    const l = Math.hypot(vx, vz) || 1;
-    const bx = -vx / l, bz = -vz / l; // ricochet back toward the shooter
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(size, size, size * (0.7 + Math.random() * 0.5)), mat);
-    mesh.castShadow = true;
-    this.scene.add(mesh);
-    const body = this.world.createRigidBody(
-      R.RigidBodyDesc.dynamic()
-        .setTranslation(x, y, z)
-        .setLinvel(bx * (2 + Math.random() * 4), 2 + Math.random() * 4, bz * (2 + Math.random() * 4))
-        .setAngvel({ x: (Math.random() - 0.5) * 9, y: (Math.random() - 0.5) * 9, z: (Math.random() - 0.5) * 9 }),
+    // ponytail: collider = shrunken AABB box (0.6×). Hollow shell chunks (silo ring slices)
+    // hover on a full AABB; a slight embed reads natural. Real fix = compound/convex collider.
+    this.world.createCollider(
+      R.ColliderDesc.cuboid(
+        Math.max(size / 2, (mxx - mnx + size) * 0.3),
+        Math.max(size / 2, (mxy - mny + size) * 0.3),
+        Math.max(size / 2, (mxz - mnz + size) * 0.3),
+      ).setRestitution(0.05).setDensity(2),
+      body,
     );
-    this.world.createCollider(R.ColliderDesc.cuboid(size / 2, size / 2, size / 2).setRestitution(0.3), body);
     this.gibs.push({ mesh, body, t: 0 });
   }
 
   step(dt: number): void {
-    this.chipCd -= dt;
     if (!this.world) return;
     this.world.timestep = Math.min(dt, 0.05);
     this.world.step();
@@ -171,6 +143,7 @@ export class GibSystem {
       }
       if (g.t >= V.gibDespawnS) {
         this.scene.remove(g.mesh);
+        (g.mesh as Partial<THREE.InstancedMesh>).dispose?.(); // frees instance buffers (geometry is shared)
         this.gibs.splice(i, 1);
       }
     }

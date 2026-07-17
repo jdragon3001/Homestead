@@ -50,7 +50,7 @@ const EdgeCompositeShader = new THREE.ShaderMaterial({
       float edge = smoothstep(0.0020 * scale, 0.0075 * scale, g);
       vec4 base = texture2D(tDiffuse, vUv);
       base.rgb *= texture2D(tAO, vUv).r; // contact AO grounds objects, kills flat light gaps
-      vec3 col = mix(base.rgb, outlineColor, edge * 0.40);
+      vec3 col = mix(base.rgb, outlineColor, edge * 0.14); // whisper of ink — Teardown has no outlines, depth comes from AO/shadow
       col += texture2D(tBloom, vUv).rgb * bloomStrength; // additive glow rides over outlines
       gl_FragColor = vec4(col, base.a);
       #include <colorspace_fragment>
@@ -116,9 +116,9 @@ const SSAOShader = new THREE.ShaderMaterial({
     cameraFar: { value: 2000 },
     projection: { value: new THREE.Matrix4() },
     invProjection: { value: new THREE.Matrix4() },
-    radius: { value: 1.3 },
+    radius: { value: 1.8 },
     bias: { value: 0.03 },
-    intensity: { value: 0.85 },
+    intensity: { value: 1.0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;

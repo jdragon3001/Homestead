@@ -16,13 +16,15 @@ describe('M2 chassis (§4)', () => {
     s.mech = createMech(s.mech.pos, 'widow');
     expect(s.mech.parts.lLeg2).toBeDefined();
     expect(s.mech.parts.rLeg2).toBeDefined();
-    // full speed baseline
+    // full speed baseline (spin up past the accel ramp first)
+    for (let t = 0; t < 60; t++) { const i = emptyInput(); i.moveZ = 1; simulate(s, i); }
     const z0 = s.mech.pos.z;
     for (let t = 0; t < 60; t++) { const i = emptyInput(); i.moveZ = 1; simulate(s, i); }
     expect(Math.abs(s.mech.pos.z - z0)).toBeCloseTo(DATA.mechs.widow.walkSpeed, 1);
-    // one leg gone → −25%, not crawling
+    // one leg gone → −25%, not crawling (settle onto the slower speed first)
     s.mech.parts.lLeg.hp = 0;
     expect(isCrawling(s.mech)).toBe(false);
+    for (let t = 0; t < 60; t++) { const i = emptyInput(); i.moveZ = 1; simulate(s, i); }
     const z1 = s.mech.pos.z;
     for (let t = 0; t < 60; t++) { const i = emptyInput(); i.moveZ = 1; simulate(s, i); }
     expect(Math.abs(s.mech.pos.z - z1)).toBeCloseTo(DATA.mechs.widow.walkSpeed * 0.75, 1);

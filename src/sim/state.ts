@@ -82,6 +82,8 @@ export interface MechState {
   overloadT: number;   // klaxon countdown once triggered; 0 = idle
   staggerT: number;    // bruiser slam stagger (§6): brief control loss
   corrode: { part: MechPartId; t: number }[]; // CORRODE stacks (P3)
+  vel: Vec2;           // smoothed velocity — a 40-ton walker ramps up and coasts down
+  push?: Vec2;         // knockback impulse (m/s, exp-decays) — throws slide, never teleport
 }
 
 export interface PilotState {
@@ -113,6 +115,7 @@ export interface EnemyState {
   crawling: boolean;
   sacHp: number;      // spitter only; 0 after detonation, -1 = n/a
   attackCd: number;
+  vel?: Vec2;         // smoothed travel velocity (inertia; ??= guarded for old saves)
   burnT: number;      // flamer afterburn seconds remaining
   goal: { type: GoalType; targetId: number } | null; // targetId -1 = the mech/door
   reevalT: number;
@@ -411,6 +414,7 @@ export function createMech(pos: Vec2, chassis = 'workhorse'): MechState {
     overloadT: 0,
     staggerT: 0,
     corrode: [],
+    vel: { x: 0, z: 0 },
   };
 }
 
@@ -539,6 +543,7 @@ export function createEnemy(id: number, kind: string, x: number, z: number, def:
     crawling: false,
     sacHp: def.sacHp ?? -1,
     attackCd: 0,
+    vel: { x: 0, z: 0 },
     burnT: 0,
     goal: null,
     reevalT: 0,

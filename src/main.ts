@@ -137,9 +137,14 @@ function startGame(app: HTMLElement, saves: SaveManager, cfg: RunConfig, meta: {
     if (otherUiOpen()) return; // that panel closes itself
     pauseMenu.toggle();
   }, true);
-  // browser swallows Esc while pointer-locked: an unexpected unlock IS the pause request
+  // browser swallows Esc while pointer-locked: an unexpected unlock IS the pause request.
+  // Only a LOSS of a lock we actually held counts — a failed/denied lock request also fires
+  // pointerlockchange with no element, and auto-pausing on that soft-locks the game.
+  let hadLock = false;
   document.addEventListener('pointerlockchange', () => {
-    if (document.pointerLockElement) return;
+    if (document.pointerLockElement) { hadLock = true; return; }
+    if (!hadLock) return;
+    hadLock = false;
     setTimeout(() => {
       if (!over && !otherUiOpen() && !pauseMenu.open && !state.gameOver && !(debug?.visible)) pauseMenu.toggle(true);
     }, 30); // let intentional unlocks (B menu, Tab wheel, suite) set their flags first
