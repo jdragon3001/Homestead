@@ -9,7 +9,7 @@ buy power weekly, lose eventually. Score = Nights survived.
 npm install
 npm run dev          # http://localhost:5173
 npm run build        # typecheck + production build to dist/
-npm run test         # Vitest (90 tests)
+npm run test         # Vitest (105 tests)
 npm run typecheck    # tsc --noEmit (strict)
 ```
 
@@ -95,3 +95,13 @@ out-of-scope (§16.2).
   catalog unlocks), 3 profile slots, aggression knob.
 - **Audio**: procedural layered music keyed to the spawn director, positional SFX,
   TTS radio barks.
+
+## Credits and licenses
+
+Code: MIT (see `LICENSE`). The game's theme and art direction are inspired by the
+animated short *Love, Death & Robots: "Suits"*; this project is not affiliated with or
+endorsed by Netflix or Blur Studio, and contains none of their material.
+
+Bundled 3D models (`public/models/`) keep their own licenses and attribution: Quaternius
+models are CC0; "Poly by Google" models are CC-BY 3.0 (models by Google, via poly.pizza);
+the drone is by NateGazzard (CC-BY). Source pages are listed in `public/models/MODELS.json`.
